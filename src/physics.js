@@ -70,7 +70,7 @@ export class SkiPhysics {
     this.speedKmh = resumeSpd * 3.6;
   }
 
-  reset() {
+  reset(options = {}) {
     this.x = 0;
     this.z = 0;
     this.y = this.terrain.getHeight(0, 0);
@@ -90,10 +90,11 @@ export class SkiPhysics {
     this.runTime = 0;
     this.surface = this.terrain.getSurfaceType ? this.terrain.getSurfaceType(0, 0) : 'snow';
     this.biomeIndex = 0;
+    this.endlessMode = Boolean(options?.endlessMode);
+    this._lastEndlessMilestone = 0;
     const initialBiome = this.terrain.getBiomeAtDistance ? this.terrain.getBiomeAtDistance(0)?.biome : null;
     this.biomeName = initialBiome?.name || (this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'SUNRISE RIDGE');
     this.finished = false;
-    this.endlessMode = false;
 
     this.grounded = true;
     this.airTime = 0;
@@ -653,8 +654,8 @@ export class SkiPhysics {
       this.topSpeedKmh = this.speedKmh;
     }
 
-    // Biome progression on SUNRISE_RIDGE & TWILIGHT_SUMMIT (500m per biome, loops past 2000m in Endless Mode)
-    if ((this.mapId === 'SUNRISE_RIDGE' || this.mapId === 'TWILIGHT_SUMMIT') && this.terrain.getBiomeAtDistance) {
+    // Biome progression on SUNRISE_RIDGE, TWILIGHT_SUMMIT, and all Endless Mode courses
+    if ((this.endlessMode || this.mapId === 'SUNRISE_RIDGE' || this.mapId === 'TWILIGHT_SUMMIT') && this.terrain.getBiomeAtDistance) {
       const { index, biome } = this.terrain.getBiomeAtDistance(this.distance);
       if (index !== this.biomeIndex) {
         this.biomeIndex = index;
@@ -677,7 +678,16 @@ export class SkiPhysics {
       savePersonalBest(this.pb);
     }
 
-    // 2,000m Basecamp Finish trigger
+    // Endless Mode 2,000m milestone celebration
+    if (this.endlessMode && !this.crashed) {
+      const milestone = Math.floor(this.distance / 2000) * 2000;
+      if (milestone >= 2000 && milestone > this._lastEndlessMilestone) {
+        this._lastEndlessMilestone = milestone;
+        this.callbacks.onEndlessMilestone?.(milestone);
+      }
+    }
+
+    // 2,000m Basecamp Finish trigger (Tour Mode only)
     if (!this.endlessMode && !this.finished && !this.crashed && this.distance >= 2000) {
       this.finished = true;
       savePersonalBest(this.pb);

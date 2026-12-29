@@ -17,6 +17,14 @@ import { UIController } from './ui.js';
 import { BearChaser } from './bear.js';
 import { GhostSystem } from './ghost.js';
 import { TourManager } from './tour.js';
+import {
+  loadLang,
+  saveLang,
+  t,
+  localizeBiomeName,
+  localizeCameraMode,
+  localizeTrickName
+} from './i18n.js';
 
 const FIXED_DT = 1 / 60;
 const SHADOW_MAP_SIZE = 2048;
@@ -98,6 +106,7 @@ function init() {
   const effects = new EffectsSystem(scene, terrain);
   const camCtrl = new CameraController(camera, terrain, skier);
 
+  let currentLang = loadLang();
   const tour = new TourManager();
   let selectedStageId = tour.state.selectedStageId;
   let currentPreset = getInitialPresetForStage(selectedStageId);
@@ -117,39 +126,64 @@ function init() {
 
   const ui = new UIController({
     onUnlockAudio: () => audio.unlock(),
-    onPlay: () => {
-      if (selectedStageId === 'SUNRISE_RIDGE') tour.resetSession();
-      startStageRun(selectedStageId);
+    onToggleLang: () => {
+      currentLang = saveLang(currentLang === 'KO' ? 'EN' : 'KO');
+      ui.applyLanguage(currentLang);
+      ui.updateStageCards(tour.state, selectedStageId);
+      const isEndless = appMode === 'TITLE' ? tour.state.gameMode === 'ENDLESS' : physics.endlessMode;
+      const rec = isEndless ? tour.getEndlessRecord(selectedStageId) : tour.getStageRecord(selectedStageId);
+      ui.setStageHud(STAGE_BY_ID[selectedStageId], rec, isEndless);
+      ui.setPresetName(currentPreset.name);
+      if (appMode === 'PLAYING') {
+        ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
+      }
     },
-    onRestart: () => startStageRun(selectedStageId),
-    onRetryStage: () => startStageRun(selectedStageId),
+    onSelectGameMode: (mode) => {
+      const nextMode = tour.setGameMode(mode);
+      selectedStageId = tour.state.selectedStageId;
+      applyStageSelection(selectedStageId);
+      ui.setGameMode(nextMode);
+      ui.updateStageCards(tour.state, selectedStageId);
+    },
+    onPlay: () => {
+      if (tour.state.gameMode === 'TOUR' && selectedStageId === 'SUNRISE_RIDGE') tour.resetSession();
+      startStageRun(selectedStageId, tour.state.gameMode);
+    },
+    onRestart: () => startStageRun(selectedStageId, physics.endlessMode ? 'ENDLESS' : 'TOUR'),
+    onRetryStage: () => startStageRun(selectedStageId, physics.endlessMode ? 'ENDLESS' : 'TOUR'),
     onNextStage: () => {
       const nextId = tour.getNextStageId(selectedStageId);
       if (nextId) {
         tour.selectStage(nextId);
-        startStageRun(nextId);
+        startStageRun(nextId, 'TOUR');
       } else {
         tour.resetSession();
-        startStageRun('SUNRISE_RIDGE');
+        tour.setGameMode('TOUR');
+        tour.selectStage('SUNRISE_RIDGE');
+        startStageRun('SUNRISE_RIDGE', 'TOUR');
       }
     },
     onPlayAgainTour: () => {
       tour.resetSession();
+      tour.setGameMode('TOUR');
       tour.selectStage('SUNRISE_RIDGE');
-      startStageRun('SUNRISE_RIDGE');
+      startStageRun('SUNRISE_RIDGE', 'TOUR');
     },
     onMainMenu: () => returnToTitle(),
     onContinueEndless: () => {
+      terrain.setEndlessMode(true, false);
+      ghost.mode = 'ENDLESS';
       physics.continueEndless();
+      ui.setStageHud(STAGE_BY_ID[selectedStageId], tour.getEndlessRecord(selectedStageId), true);
       appMode = 'PLAYING';
       ui.setAppMode('PLAYING');
-      ui.showCallout('ENDLESS MODE');
+      ui.showCallout(t(currentLang, 'callout.endlessMode'));
       ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
     },
     onSelectStage: (stageId) => {
-      if (!tour.isUnlocked(stageId)) {
+      if (!tour.isStageSelectable(stageId)) {
         ui.pulseLockedStage(stageId);
-        ui.showCallout('CLEAR PREVIOUS STAGE');
+        ui.showCallout(t(currentLang, 'callout.clearPrev'));
         return;
       }
       applyStageSelection(stageId);
@@ -159,11 +193,11 @@ function init() {
       selectedStageId = tour.state.selectedStageId;
       ui.setAllUnlock(next);
       ui.updateStageCards(tour.state, selectedStageId);
-      ui.showCallout(next ? 'ALL STAGES UNLOCKED' : 'PROGRESSION LOCK ON');
+      ui.showCallout(t(currentLang, next ? 'callout.unlockOn' : 'callout.unlockOff'));
     },
     onCyclePreset: () => {
       if (selectedStageId === 'GLACIER_RIVER') {
-        if (tour.isUnlocked('TWILIGHT_SUMMIT')) applyStageSelection('TWILIGHT_SUMMIT');
+        if (tour.isStageSelectable('TWILIGHT_SUMMIT')) applyStageSelection('TWILIGHT_SUMMIT');
         else applyStageSelection('SUNRISE_RIDGE');
         return;
       }
@@ -190,21 +224,21 @@ function init() {
     onToggleBearChase: () => {
       const next = bear.setEnabled(!bear.enabled);
       ui.setBearChaseEnabled(next);
-      ui.showCallout(next ? 'BEAR CHASE ON' : 'BEAR CHASE OFF');
+      ui.showCallout(t(currentLang, next ? 'callout.bearOn' : 'callout.bearOff'));
     },
     onToggleGhost: () => {
       const next = ghost.setEnabled(!ghost.enabled);
       ui.setGhostEnabled(next);
-      ui.showCallout(next ? 'GHOST ON' : 'GHOST OFF');
+      ui.showCallout(t(currentLang, next ? 'callout.ghostOn' : 'callout.ghostOff'));
     },
     onCycleCamera: () => {
       const m = camCtrl.cycleMode();
-      ui.showCallout(m);
+      ui.showCallout(localizeCameraMode(currentLang, m));
     },
     onToggleMute: () => {
       const muted = audio.toggleMute();
       ui.setMuted(muted);
-      ui.showCallout(muted ? 'SOUND OFF' : 'SOUND ON');
+      ui.showCallout(t(currentLang, muted ? 'callout.soundOff' : 'callout.soundOn'));
     }
   });
 
@@ -233,25 +267,25 @@ function init() {
       effects.emitLandingBurst(physics.x, physics.y, physics.z, impact, physics.surface === 'ice');
       bear.onSkierLanding(impact);
       if (cleanLanding) {
-        ui.showCallout('CLEAN LANDING');
+        ui.showCallout(t(currentLang, 'callout.cleanLanding'));
       } else if (airPts > 0) {
-        ui.showTrickBanner(`AIR  +${airPts}`, 'air', 750);
+        ui.showTrickBanner(t(currentLang, 'trick.air', { pts: airPts }), 'air', 750);
       }
     },
     onJump: () => {},
     onTrickStart: (name, pts) => {
-      ui.showTrickBanner(`${name}  +${pts}`, 'air');
+      ui.showTrickBanner(`${localizeTrickName(currentLang, name)}  +${pts}`, 'air');
     },
     onTrickLand: (outcome, name, pts) => {
       if (outcome === 'STOMP') {
         audio.playTrickStomp();
         effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading, physics.surface === 'ice');
         camCtrl.triggerFovPunch(6.5);
-        ui.showTrickBanner(`STOMP!  +${pts}`, 'stomp');
-        ui.showCallout('CLEAN LANDING');
+        ui.showTrickBanner(t(currentLang, 'trick.stomp', { pts }), 'stomp');
+        ui.showCallout(t(currentLang, 'callout.cleanLanding'));
       } else {
         audio.playTrickWobble();
-        ui.showTrickBanner('SKETCHY', 'wobble');
+        ui.showTrickBanner(t(currentLang, 'trick.sketchy'), 'wobble');
       }
     },
     onBoost: (isFresh) => {
@@ -266,11 +300,16 @@ function init() {
       physics.applyPreset(biome);
       effects.applyPreset(biome);
       ui.setPresetName(biome.name);
-      ui.showCallout(biome.name);
+      ui.showCallout(localizeBiomeName(currentLang, biome.name));
+    },
+    onEndlessMilestone: (distMeters) => {
+      audio.playGateChime(5);
+      ui.showCallout(t(currentLang, 'callout.milestone', { dist: distMeters.toLocaleString() }));
     },
     onFinish: (summary) => {
       ghost.saveIfBest({
         mapId: selectedStageId,
+        mode: 'TOUR',
         distance: summary.dist,
         finished: true,
         runTime: summary.runTime
@@ -299,23 +338,30 @@ function init() {
     onCheckpoint: (gatePts, combo, color) => {
       audio.playGateChime(combo);
       effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading, physics.surface === 'ice');
-      ui.showCallout(`GATE!  x${combo}  +${gatePts}`);
+      ui.showCallout(t(currentLang, 'callout.gate', { combo, pts: gatePts }));
     },
     onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) => {
+      const runMode = physics.endlessMode ? 'ENDLESS' : 'TOUR';
       ghost.saveIfBest({
         mapId: selectedStageId,
+        mode: runMode,
         distance: dist,
         finished: false,
         runTime: physics.runTime
       });
-      tour.recordAttempt(selectedStageId, { distance: dist, topSpeed, score, maxCombo });
+      let isNewPb = newPb;
+      if (physics.endlessMode) {
+        isNewPb = tour.recordEndlessAttempt(selectedStageId, { distance: dist, topSpeed, score, maxCombo }).newPb;
+      } else {
+        tour.recordAttempt(selectedStageId, { distance: dist, topSpeed, score, maxCombo });
+      }
       ui.updateStageCards(tour.state, selectedStageId);
       audio.playCrash();
       effects.emitCrashBurst(physics.x, physics.y, physics.z, physics.surface === 'ice');
       camCtrl.setMode('CHASE');
       skier.setViewMode('CHASE');
       appMode = 'CRASHED';
-      ui.showCrash(dist, topSpeed, maxCombo, newPb, reason, score);
+      ui.showCrash(dist, topSpeed, maxCombo, isNewPb, reason, score);
     }
   });
 
@@ -426,16 +472,21 @@ function init() {
     tour.selectStage(stageId);
     selectedStageId = tour.state.selectedStageId;
     const meta = STAGE_BY_ID[selectedStageId];
+    const mode = tour.state.gameMode;
+    const isEndless = mode === 'ENDLESS';
+    terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
-    ghost.loadMap(selectedStageId);
+    ghost.loadMap(selectedStageId, mode);
     ghost.setEquipmentMode(meta.equipment);
     const initialPreset = getInitialPresetForStage(selectedStageId);
     applyEnvironmentPreset(initialPreset, true);
+    ui.setGameMode(mode);
     ui.updateStageCards(tour.state, selectedStageId);
-    ui.setStageHud(meta, tour.getStageRecord(selectedStageId));
-    physics.reset();
+    const rec = isEndless ? tour.getEndlessRecord(selectedStageId) : tour.getStageRecord(selectedStageId);
+    ui.setStageHud(meta, rec, isEndless);
+    physics.reset({ endlessMode: isEndless });
     effects.reset();
     bear.reset(physics);
     if (appMode === 'TITLE') {
@@ -443,58 +494,71 @@ function init() {
     }
   }
 
-  // Apply saved stage & initial atmosphere on boot
+  // Apply saved stage, mode, language & initial atmosphere on boot
   applyStageSelection(selectedStageId);
   ui.setAllUnlock(tour.state.allUnlock);
   ui.setBearChaseEnabled(bear.enabled);
   ui.setGhostEnabled(ghost.enabled);
+  ui.setGameMode(tour.state.gameMode);
+  ui.applyLanguage(currentLang);
+  ui.updateStageCards(tour.state, selectedStageId);
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
-  function startStageRun(stageId = selectedStageId) {
+  function startStageRun(stageId = selectedStageId, forcedMode = null) {
     selectedStageId = STAGE_BY_ID[stageId] ? stageId : 'SUNRISE_RIDGE';
+    const runMode = forcedMode === 'ENDLESS' ? 'ENDLESS' : (forcedMode === 'TOUR' ? 'TOUR' : tour.state.gameMode);
+    const isEndless = runMode === 'ENDLESS';
+    tour.setGameMode(runMode);
     tour.selectStage(selectedStageId);
     const meta = STAGE_BY_ID[selectedStageId];
     const startPreset = getInitialPresetForStage(selectedStageId);
+    terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
-    ghost.loadMap(selectedStageId);
+    ghost.loadMap(selectedStageId, runMode);
     ghost.setEquipmentMode(meta.equipment);
     ghost.startRecording();
     applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
-    physics.reset();
+    physics.reset({ endlessMode: isEndless });
     physics.logDownhillCheck();
     effects.reset();
     bear.reset(physics);
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
+    const rec = isEndless ? tour.getEndlessRecord(selectedStageId) : tour.getStageRecord(selectedStageId);
+    ui.setGameMode(runMode);
     ui.updateStageCards(tour.state, selectedStageId);
-    ui.setStageHud(meta, tour.getStageRecord(selectedStageId));
+    ui.setStageHud(meta, rec, isEndless);
     ui.setAppMode('PLAYING');
-    ui.showStageIntro(meta);
+    ui.showStageIntro(meta, isEndless);
     ui.showRunHint();
     ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
   }
 
   function returnToTitle() {
     const meta = STAGE_BY_ID[selectedStageId];
+    const mode = tour.state.gameMode;
+    const isEndless = mode === 'ENDLESS';
     const startPreset = getInitialPresetForStage(selectedStageId);
+    terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
     ghost.stopRecording();
-    ghost.loadMap(selectedStageId);
+    ghost.loadMap(selectedStageId, mode);
     applyEnvironmentPreset(startPreset, true);
-    physics.reset();
+    physics.reset({ endlessMode: isEndless });
     effects.reset();
     bear.reset(physics);
     appMode = 'TITLE';
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(true);
     ui.setAppMode('TITLE');
+    ui.setGameMode(mode);
     ui.setAllUnlock(tour.state.allUnlock);
     ui.updateStageCards(tour.state, selectedStageId);
   }
@@ -531,6 +595,8 @@ function init() {
         state: appMode,
         mapId: selectedStageId,
         stageId: selectedStageId,
+        lang: currentLang,
+        gameMode: tour.state.gameMode,
         stageNum: STAGE_BY_ID[selectedStageId]?.stageNum || 1,
         stageCode: STAGE_BY_ID[selectedStageId]?.shortCode || 'S1',
         unlockedMax: tour.state.unlockedMax,
@@ -627,7 +693,7 @@ function init() {
         accumulator -= FIXED_DT;
       }
 
-      if (selectedStageId === 'SUNRISE_RIDGE' || selectedStageId === 'TWILIGHT_SUMMIT') {
+      if (physics.endlessMode || selectedStageId === 'SUNRISE_RIDGE' || selectedStageId === 'TWILIGHT_SUMMIT') {
         lerpAtmosphereToward(targetPreset, rawDt);
       }
 

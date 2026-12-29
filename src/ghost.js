@@ -3,7 +3,13 @@ import * as THREE from 'three';
 const GHOST_ENABLED_KEY = 'whiteline_ghost_enabled_v1';
 const GHOST_PB_PREFIX = 'whiteline_ghost_pb_';
 const SAMPLE_INTERVAL = 0.2;
-const MAX_SAMPLES = 900;
+const MAX_SAMPLES = 1500;
+
+function ghostStorageKey(mapId, mode = 'TOUR') {
+  return mode === 'ENDLESS'
+    ? `${GHOST_PB_PREFIX}${mapId}_ENDLESS_v1`
+    : `${GHOST_PB_PREFIX}${mapId}_v1`;
+}
 
 function loadGhostEnabled() {
   try {
@@ -22,9 +28,9 @@ function saveGhostEnabled(enabled) {
   }
 }
 
-function loadGhostPb(mapId) {
+function loadGhostPb(mapId, mode = 'TOUR') {
   try {
-    const raw = localStorage.getItem(`${GHOST_PB_PREFIX}${mapId}_v1`);
+    const raw = localStorage.getItem(ghostStorageKey(mapId, mode));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.samples) || parsed.samples.length < 2) {
@@ -36,23 +42,24 @@ function loadGhostPb(mapId) {
   }
 }
 
-function saveGhostPb(mapId, data) {
+function saveGhostPb(mapId, mode, data) {
   try {
-    localStorage.setItem(`${GHOST_PB_PREFIX}${mapId}_v1`, JSON.stringify(data));
+    localStorage.setItem(ghostStorageKey(mapId, mode), JSON.stringify(data));
   } catch {
     // Ignore storage quota or private mode failures
   }
 }
 
 /**
- * Lightweight per-map Personal Best ghost recorder & translucent cyan-blue replay runner.
+ * Lightweight per-map & per-mode Personal Best ghost recorder & translucent cyan-blue replay runner.
  */
 export class GhostSystem {
   constructor(scene, terrain) {
     this.scene = scene;
     this.terrain = terrain;
     this.enabled = loadGhostEnabled();
-    this.mapId = 'ALPINE_PEAK';
+    this.mapId = 'SUNRISE_RIDGE';
+    this.mode = 'TOUR';
     this.equipmentMode = 'ski';
 
     this.pbData = null;
@@ -172,11 +179,12 @@ export class GhostSystem {
     this.bladesGroup.visible = isSkate;
   }
 
-  loadMap(mapId) {
+  loadMap(mapId, mode = 'TOUR') {
     if (mapId === 'GLACIER_RIVER') this.mapId = 'GLACIER_RIVER';
     else if (mapId === 'TWILIGHT_SUMMIT') this.mapId = 'TWILIGHT_SUMMIT';
     else this.mapId = 'SUNRISE_RIDGE';
-    this.pbData = loadGhostPb(this.mapId);
+    this.mode = mode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
+    this.pbData = loadGhostPb(this.mapId, this.mode);
     this.group.visible = false;
     this.active = false;
   }
@@ -210,13 +218,16 @@ export class GhostSystem {
     ]);
   }
 
-  saveIfBest({ mapId = this.mapId, distance = 0, finished = false, runTime = 0 } = {}) {
+  saveIfBest({ mapId = this.mapId, mode = this.mode, distance = 0, finished = false, runTime = 0 } = {}) {
     this._recording = false;
     if (this._samples.length < 2) return false;
 
-    const prev = loadGhostPb(mapId);
+    const cleanMode = mode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
+    const prev = loadGhostPb(mapId, cleanMode);
     let shouldSave = false;
-    if (finished) {
+    if (cleanMode === 'ENDLESS') {
+      shouldSave = distance >= 30 && distance > (prev?.bestDistance || 0);
+    } else if (finished) {
       shouldSave = !prev?.finishTime || runTime < prev.finishTime;
     } else if (!prev?.finishTime && distance >= 30 && distance > (prev?.bestDistance || 0)) {
       shouldSave = true;
@@ -237,12 +248,13 @@ export class GhostSystem {
 
     const record = {
       mapId,
+      mode: cleanMode,
       bestDistance: Math.round(distance),
-      finishTime: finished ? Number(runTime.toFixed(2)) : null,
+      finishTime: cleanMode === 'ENDLESS' ? null : (finished ? Number(runTime.toFixed(2)) : null),
       samples: trimmed
     };
-    saveGhostPb(mapId, record);
-    if (mapId === this.mapId) {
+    saveGhostPb(mapId, cleanMode, record);
+    if (mapId === this.mapId && cleanMode === this.mode) {
       this.pbData = record;
     }
     return true;

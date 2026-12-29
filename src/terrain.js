@@ -5,6 +5,8 @@ import {
   ALPINE_BIOMES,
   GLACIER_RIVER_PRESET,
   TWILIGHT_BIOMES,
+  ENDLESS_ALPINE_BIOMES,
+  ENDLESS_GLACIER_BIOMES,
   createTerrainMaterial,
   createPineMaterial,
   createMistMaterial,
@@ -330,6 +332,8 @@ export class TerrainSystem {
     this.scene = scene;
     this.mapId = 'SUNRISE_RIDGE';
     this.stageMeta = STAGE_BY_ID.SUNRISE_RIDGE;
+    this.endlessMode = false;
+    this._hideFinishArch = false;
     this.preset = ENV_PRESETS[0];
     this.terrainMat = createTerrainMaterial();
     this.mistMat = createMistMaterial();
@@ -369,18 +373,36 @@ export class TerrainSystem {
     this.reset();
   }
 
+  setEndlessMode(enabled, hideFinishArch = enabled) {
+    this.endlessMode = Boolean(enabled);
+    this._hideFinishArch = Boolean(enabled && hideFinishArch);
+    if (this.finishGroup) {
+      this.finishGroup.visible = !this._hideFinishArch;
+    }
+  }
+
   getGateInterval() {
     return this.stageMeta?.gateInterval ?? GATE_INTERVAL;
   }
 
   /**
-   * Returns active 500m biome for Stage 1 / Stage 3 (loops seamlessly in Endless Mode).
+   * Returns active 500m biome for Tour mode (fixed 2,000m) or seamless Endless loops.
    */
   getBiomeAtDistance(d) {
+    const safeD = Math.max(0, d);
+    if (this.endlessMode) {
+      if (this.mapId === 'GLACIER_RIVER') {
+        const idx = Math.floor(safeD / 500) % ENDLESS_GLACIER_BIOMES.length;
+        return { index: idx, biome: ENDLESS_GLACIER_BIOMES[idx] };
+      }
+      const offset = this.mapId === 'TWILIGHT_SUMMIT' ? 4 : 0;
+      const idx = (Math.floor(safeD / 500) + offset) % ENDLESS_ALPINE_BIOMES.length;
+      return { index: idx, biome: ENDLESS_ALPINE_BIOMES[idx] };
+    }
     if (this.mapId === 'GLACIER_RIVER') {
       return { index: 0, biome: GLACIER_RIVER_PRESET };
     }
-    const wrapped = Math.max(0, d) % 2000;
+    const wrapped = safeD % 2000;
     let idx = 0;
     if (wrapped >= 1500) idx = 3;
     else if (wrapped >= 1000) idx = 2;
@@ -1424,6 +1446,11 @@ export class TerrainSystem {
 
   _updateFinishBasecamp(elapsedTime) {
     if (!this.finishGroup) return;
+    if (this._hideFinishArch) {
+      this.finishGroup.visible = false;
+      return;
+    }
+    this.finishGroup.visible = true;
     const cX = this.getCourseCenter(this.finishZ);
     const gY = this.getHeight(cX, this.finishZ);
     this.finishGroup.position.set(cX, gY, this.finishZ);
@@ -1660,8 +1687,8 @@ export class TerrainSystem {
       const gateIdx = firstGateIdx + i;
       const info = this.getSlalomGateInfo(gateIdx);
 
-      // Skip placing slalom gate directly inside the 2,000m Basecamp arch plaza
-      if (Math.abs(info.dist - 2000) < 28) {
+      // Skip placing slalom gate directly inside the 2,000m Basecamp arch plaza (when arch is shown)
+      if (!this._hideFinishArch && Math.abs(info.dist - 2000) < 28) {
         slot.gateIndex = gateIdx;
         slot.group.visible = false;
         continue;

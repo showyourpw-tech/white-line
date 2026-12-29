@@ -585,6 +585,95 @@ export const TWILIGHT_BIOMES = [
   }
 ];
 
+/**
+ * Seamless Endless Mode biome loops:
+ * - ENDLESS_ALPINE_BIOMES: 8 x 500m = 4,000m full golden morning -> aurora summit cycle
+ * - ENDLESS_GLACIER_BIOMES: 4 x 500m = 2,000m canyon mood cycle (golden -> mist -> crimson -> aurora)
+ */
+export const ENDLESS_ALPINE_BIOMES = [...ALPINE_BIOMES, ...TWILIGHT_BIOMES];
+
+export const ENDLESS_GLACIER_BIOMES = [
+  GLACIER_RIVER_PRESET,
+  {
+    ...GLACIER_RIVER_PRESET,
+    id: 'MISTY_GORGE',
+    name: 'MISTY GORGE',
+    sunColor: '#C4E6F2',
+    sunIntensity: 1.75,
+    hemiSky: '#8EB5CA',
+    hemiGround: '#6C94A8',
+    hemiIntensity: 1.28,
+    skyZenith: '#33526E',
+    skyMid: '#648CA8',
+    skyRose: '#9BBAC8',
+    fogColor: '#A8C4D2',
+    fogDensity: 0.0024,
+    shadowBlue: '#4B6F8A',
+    snowLit: '#DCEBF4',
+    snowCool: '#8AA8BE',
+    spindriftCount: 1100,
+    spindriftFall: 4.2,
+    spindriftWindX: -12.5,
+    bearSpeedBonus: 2.9,
+    auroraIntensity: 0,
+    starIntensity: 0
+  },
+  {
+    ...GLACIER_RIVER_PRESET,
+    id: 'CRIMSON_CANYON',
+    name: 'CRIMSON CANYON',
+    sunDir: [0.44, 0.12, -0.89],
+    sunColor: '#FF7C66',
+    sunIntensity: 2.25,
+    sunCore: '#FFD8CC',
+    hemiSky: '#6C70BE',
+    hemiGround: '#6E8CA8',
+    hemiIntensity: 1.22,
+    skyZenith: '#1E1D4C',
+    skyMid: '#563070',
+    skyRose: '#E06B7E',
+    fogColor: '#9C6884',
+    fogDensity: 0.00165,
+    shadowBlue: '#4B5896',
+    exposure: 1.03,
+    snowLit: '#ECE2EE',
+    snowCool: '#808AB8',
+    spindriftCount: 820,
+    spindriftFall: 2.6,
+    bearSpeedBonus: 3.3,
+    auroraIntensity: 0.22,
+    starIntensity: 0.3
+  },
+  {
+    ...GLACIER_RIVER_PRESET,
+    id: 'AURORA_GLACIER',
+    name: 'AURORA GLACIER',
+    sunDir: [0.28, 0.20, -0.94],
+    sunColor: '#8AEBD4',
+    sunIntensity: 1.85,
+    sunCore: '#E0FFF6',
+    hemiSky: '#5C96C8',
+    hemiGround: '#54789C',
+    hemiIntensity: 1.26,
+    fillColor: '#4EE6C8',
+    fillIntensity: 0.48,
+    skyZenith: '#070F28',
+    skyMid: '#122852',
+    skyRose: '#2A5876',
+    fogColor: '#2E4A68',
+    fogDensity: 0.00175,
+    shadowBlue: '#365680',
+    exposure: 1.06,
+    snowLit: '#E0F0FA',
+    snowCool: '#7096BE',
+    spindriftCount: 980,
+    spindriftFall: 3.2,
+    bearSpeedBonus: 3.8,
+    auroraIntensity: 0.9,
+    starIntensity: 0.95
+  }
+];
+
 function _makeCanvas(size) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');

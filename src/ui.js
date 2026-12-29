@@ -1,9 +1,21 @@
+import {
+  t,
+  localizeBiomeName,
+  localizeCameraMode,
+  localizeStageMeta
+} from './i18n.js';
+
 export class UIController {
   constructor(handlers = {}) {
     this.handlers = handlers;
+    this.lang = 'KO';
 
     this.titleScreen = document.getElementById('title-screen');
     this.titlePreset = document.getElementById('title-preset');
+    this.titleLangBtn = document.getElementById('title-lang-btn');
+    this.pauseLangBtn = document.getElementById('pause-lang-btn');
+    this.modeTourBtn = document.getElementById('mode-tour-btn');
+    this.modeEndlessBtn = document.getElementById('mode-endless-btn');
     this.stageCards = [
       document.getElementById('stage-1-btn'),
       document.getElementById('stage-2-btn'),
@@ -137,7 +149,15 @@ export class UIController {
     this._lastActiveMode = 'TITLE';
     this._activeStageCode = 'S1';
     this._activeStagePb = null;
+    this._activeBiomeName = 'SUNRISE RIDGE';
+    this._gameMode = 'TOUR';
+    this._isEndlessRun = false;
+    this._bearOn = true;
+    this._ghostOn = true;
+    this._allUnlockOn = false;
     this._finishIsFinal = false;
+    this._lastFinishArgs = null;
+    this._lastCrashArgs = null;
     this._modalOpen = false;
     this._runHintTimer = null;
     this._runHintDismissArmed = false;
@@ -164,6 +184,24 @@ export class UIController {
 
   _bindEvents() {
     const unlockAudio = () => this.handlers.onUnlockAudio?.();
+
+    [this.titleLangBtn, this.pauseLangBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onToggleLang?.();
+      });
+    });
+
+    [this.modeTourBtn, this.modeEndlessBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onSelectGameMode?.(btn.dataset.mode);
+      });
+    });
 
     this.playBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -627,13 +665,60 @@ export class UIController {
     }
   }
 
+  applyLanguage(lang) {
+    this.lang = lang === 'EN' ? 'EN' : 'KO';
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = this.lang === 'EN' ? 'en' : 'ko';
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.getAttribute('data-i18n');
+        if (key) el.textContent = t(this.lang, key);
+      });
+      document.querySelectorAll('.lang-opt').forEach((el) => {
+        el.classList.toggle('active', el.getAttribute('data-lang') === this.lang);
+      });
+    }
+    this.setBearChaseEnabled(this._bearOn);
+    this.setGhostEnabled(this._ghostOn);
+    this.setAllUnlock(this._allUnlockOn);
+    this.setGameMode(this._gameMode);
+    this.setPresetName(this._activeBiomeName);
+    this._lastGoalLabel = '';
+    this._lastPbStr = '';
+    if (this._lastCam) {
+      this.hudCam.textContent = localizeCameraMode(this.lang, this._lastCam);
+    }
+    if (this._lastFinishArgs && this._lastActiveMode === 'FINISHED') {
+      this.showFinish(this._lastFinishArgs);
+    }
+    if (this._lastCrashArgs && this._lastActiveMode === 'CRASHED') {
+      this.showCrash(...this._lastCrashArgs);
+    }
+  }
+
+  setGameMode(mode) {
+    this._gameMode = mode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
+    const isEndless = this._gameMode === 'ENDLESS';
+    if (this.modeTourBtn) {
+      this.modeTourBtn.classList.toggle('active', !isEndless);
+      this.modeTourBtn.setAttribute('aria-checked', !isEndless ? 'true' : 'false');
+    }
+    if (this.modeEndlessBtn) {
+      this.modeEndlessBtn.classList.toggle('active', isEndless);
+      this.modeEndlessBtn.setAttribute('aria-checked', isEndless ? 'true' : 'false');
+    }
+    if (this.titleUnlockBtn) {
+      this.titleUnlockBtn.classList.toggle('hidden-btn', isEndless);
+    }
+  }
+
   updateStageCards(tourState, selectedStageId) {
     const numMap = { SUNRISE_RIDGE: 1, GLACIER_RIVER: 2, TWILIGHT_SUMMIT: 3 };
+    const isEndless = (tourState?.gameMode || this._gameMode) === 'ENDLESS';
     this.stageCards.forEach((btn) => {
       if (!btn) return;
       const stageId = btn.dataset.stage;
       const stageNum = numMap[stageId] || 1;
-      const unlocked = Boolean(tourState?.allUnlock) || stageNum <= (tourState?.unlockedMax || 1);
+      const unlocked = isEndless || Boolean(tourState?.allUnlock) || stageNum <= (tourState?.unlockedMax || 1);
       const isSelected = stageId === selectedStageId;
       btn.classList.toggle('active', isSelected);
       btn.classList.toggle('locked', !unlocked);
@@ -641,18 +726,29 @@ export class UIController {
 
       const metaEl = this.stageMetaEls[stageId];
       if (!metaEl) return;
+      if (isEndless) {
+        const erec = tourState?.endless?.[stageId];
+        if (erec?.bestDistance > 0) {
+          metaEl.textContent = t(this.lang, 'stage.endlessBest', { dist: Math.round(erec.bestDistance).toLocaleString() });
+        } else {
+          metaEl.textContent = t(this.lang, 'stage.endlessReady');
+        }
+        return;
+      }
       const rec = tourState?.stages?.[stageId];
       if (!unlocked) {
-        metaEl.textContent = 'LOCKED';
+        metaEl.textContent = t(this.lang, 'stage.locked');
       } else if (rec?.cleared && typeof rec.bestTime === 'number') {
-        metaEl.textContent = `CLEAR · ${rec.bestTime.toFixed(1)}S`;
+        metaEl.textContent = t(this.lang, 'stage.clearTime', { time: rec.bestTime.toFixed(1) });
       } else if (rec?.bestDistance > 0) {
-        metaEl.textContent = `BEST ${Math.round(rec.bestDistance)}M`;
+        metaEl.textContent = t(this.lang, 'stage.bestDist', { dist: Math.round(rec.bestDistance).toLocaleString() });
       } else {
-        metaEl.textContent = 'READY';
+        metaEl.textContent = t(this.lang, 'stage.ready');
       }
     });
-    this._activeStagePb = tourState?.stages?.[selectedStageId] || null;
+    this._activeStagePb = isEndless
+      ? (tourState?.endless?.[selectedStageId] || null)
+      : (tourState?.stages?.[selectedStageId] || null);
   }
 
   pulseLockedStage(stageId) {
@@ -664,16 +760,18 @@ export class UIController {
   }
 
   setAllUnlock(enabled) {
+    this._allUnlockOn = Boolean(enabled);
     if (!this.titleUnlockBtn) return;
-    this.titleUnlockBtn.textContent = enabled ? 'ALL UNLOCK: ON' : 'ALL UNLOCK: OFF';
-    this.titleUnlockBtn.classList.toggle('active', Boolean(enabled));
-    this.titleUnlockBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    this.titleUnlockBtn.textContent = t(this.lang, this._allUnlockOn ? 'title.unlockOn' : 'title.unlockOff');
+    this.titleUnlockBtn.classList.toggle('active', this._allUnlockOn);
+    this.titleUnlockBtn.setAttribute('aria-pressed', this._allUnlockOn ? 'true' : 'false');
   }
 
-  setStageHud(stageMeta, stageRecord = null) {
+  setStageHud(stageMeta, stageRecord = null, isEndless = false) {
     if (!stageMeta) return;
     this._activeStageCode = stageMeta.shortCode || 'S1';
     this._activeStagePb = stageRecord;
+    this._isEndlessRun = Boolean(isEndless);
     this._lastGoalLabel = '';
     this._lastPbStr = '';
     if (this.hudStageBadge) {
@@ -682,41 +780,50 @@ export class UIController {
     }
   }
 
-  showStageIntro(stageMeta) {
+  showStageIntro(stageMeta, isEndless = false) {
     if (!this.stageIntroBanner || !stageMeta) return;
-    if (this.stageIntroKicker) this.stageIntroKicker.textContent = `STAGE ${stageMeta.stageNum}`;
-    if (this.stageIntroTitle) this.stageIntroTitle.textContent = stageMeta.name;
-    if (this.stageIntroSub) this.stageIntroSub.textContent = stageMeta.subtitle;
+    const loc = localizeStageMeta(this.lang, stageMeta);
+    if (this.stageIntroKicker) {
+      this.stageIntroKicker.textContent = isEndless
+        ? t(this.lang, 'intro.endlessKicker')
+        : t(this.lang, 'intro.stageKicker', { num: stageMeta.stageNum });
+    }
+    if (this.stageIntroTitle) this.stageIntroTitle.textContent = loc.name;
+    if (this.stageIntroSub) this.stageIntroSub.textContent = loc.sub;
     this.stageIntroBanner.classList.remove('show');
     void this.stageIntroBanner.offsetWidth;
     this.stageIntroBanner.classList.add('show');
   }
 
   setPresetName(name) {
-    if (this.titlePreset) this.titlePreset.textContent = name;
-    if (this.hudPreset) this.hudPreset.textContent = name;
+    this._activeBiomeName = name || '';
+    const display = localizeBiomeName(this.lang, this._activeBiomeName);
+    if (this.titlePreset) this.titlePreset.textContent = display;
+    if (this.hudPreset) this.hudPreset.textContent = display;
   }
 
   setBearChaseEnabled(enabled) {
-    const label = enabled ? 'BEAR CHASE: ON' : 'BEAR CHASE: OFF';
+    this._bearOn = Boolean(enabled);
+    const label = t(this.lang, this._bearOn ? 'title.bearOn' : 'title.bearOff');
     [this.titleBearBtn, this.pauseBearBtn, this.crashBearBtn].forEach((btn) => {
       if (!btn) return;
       btn.textContent = label;
-      btn.classList.toggle('active', Boolean(enabled));
-      btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      btn.classList.toggle('active', this._bearOn);
+      btn.setAttribute('aria-pressed', this._bearOn ? 'true' : 'false');
     });
     if (this.hudBearWrap) {
-      this.hudBearWrap.classList.toggle('enabled', Boolean(enabled));
+      this.hudBearWrap.classList.toggle('enabled', this._bearOn);
     }
   }
 
   setGhostEnabled(enabled) {
-    const label = enabled ? 'GHOST: ON' : 'GHOST: OFF';
+    this._ghostOn = Boolean(enabled);
+    const label = t(this.lang, this._ghostOn ? 'title.ghostOn' : 'title.ghostOff');
     [this.titleGhostBtn, this.pauseGhostBtn].forEach((btn) => {
       if (!btn) return;
       btn.textContent = label;
-      btn.classList.toggle('active', Boolean(enabled));
-      btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+      btn.classList.toggle('active', this._ghostOn);
+      btn.setAttribute('aria-pressed', this._ghostOn ? 'true' : 'false');
     });
   }
 
@@ -728,7 +835,11 @@ export class UIController {
     this.nearMissOverlay.classList.remove('pulse');
     void this.nearMissOverlay.offsetWidth;
     this.nearMissOverlay.classList.add('pulse');
-    this.showCallout(pts > 0 ? `NEAR MISS  x${combo}  +${pts}` : `NEAR MISS  x${combo}`);
+    this.showCallout(
+      pts > 0
+        ? t(this.lang, 'callout.nearMiss', { combo, pts })
+        : t(this.lang, 'callout.nearMissNoPts', { combo })
+    );
   }
 
   showCallout(text) {
@@ -738,35 +849,40 @@ export class UIController {
     this.hudCallout.classList.add('show');
   }
 
-  showFinish({
-    stageMeta = null,
-    isFinalStage = false,
-    score = 0,
-    topSpeed = 0,
-    maxCombo = 1,
-    newPb = false,
-    runTime = 0,
-    tourSummary = null
-  } = {}) {
+  showFinish(args = {}) {
+    this._lastFinishArgs = args;
+    const {
+      stageMeta = null,
+      isFinalStage = false,
+      score = 0,
+      topSpeed = 0,
+      maxCombo = 1,
+      newPb = false,
+      runTime = 0,
+      tourSummary = null
+    } = args;
     this._finishIsFinal = Boolean(isFinalStage);
     const stageNum = stageMeta?.stageNum || 1;
     const mapName = stageMeta?.name || 'SUNRISE RIDGE';
+    const secUnit = t(this.lang, 'unit.sec');
 
     if (this.finishKicker) {
-      this.finishKicker.textContent = isFinalStage ? 'TOUR COMPLETE' : `STAGE ${stageNum} CLEAR`;
+      this.finishKicker.textContent = isFinalStage
+        ? t(this.lang, 'finish.tourComplete')
+        : t(this.lang, 'finish.stageClear', { num: stageNum });
     }
     if (this.finishMapName) this.finishMapName.textContent = mapName;
     if (this.finishScore) this.finishScore.textContent = Math.round(score || 0);
     if (this.finishSpeed) this.finishSpeed.textContent = Math.round(topSpeed || 0);
     if (this.finishCombo) this.finishCombo.textContent = `x${maxCombo}`;
-    if (this.finishTime) this.finishTime.textContent = `${(runTime || 0).toFixed(1)}S`;
+    if (this.finishTime) this.finishTime.textContent = `${(runTime || 0).toFixed(1)}${secUnit}`;
     if (this.finishNewPb) this.finishNewPb.classList.toggle('show', Boolean(newPb));
 
     if (this.finishTourSummary) {
       const showSummary = Boolean(isFinalStage && tourSummary);
       this.finishTourSummary.classList.toggle('visible', showSummary);
       if (showSummary) {
-        if (this.tourTotalTime) this.tourTotalTime.textContent = `${tourSummary.totalTime.toFixed(1)}S`;
+        if (this.tourTotalTime) this.tourTotalTime.textContent = `${tourSummary.totalTime.toFixed(1)}${secUnit}`;
         if (this.tourTotalScore) this.tourTotalScore.textContent = tourSummary.totalScore;
         if (this.tourPeakSpeed) this.tourPeakSpeed.textContent = tourSummary.peakSpeed;
         if (this.tourMaxCombo) this.tourMaxCombo.textContent = `x${tourSummary.maxCombo}`;
@@ -777,7 +893,7 @@ export class UIController {
       this.finishNextBtn.classList.toggle('hidden-btn', Boolean(isFinalStage));
     }
     if (this.finishReplayBtn) {
-      this.finishReplayBtn.textContent = isFinalStage ? 'PLAY AGAIN' : 'RETRY';
+      this.finishReplayBtn.textContent = t(this.lang, isFinalStage ? 'finish.playAgain' : 'finish.retry');
     }
     if (this.finishEndlessBtn) {
       this.finishEndlessBtn.classList.toggle('hidden-btn', !isFinalStage);
@@ -787,6 +903,7 @@ export class UIController {
   }
 
   showCrash(dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) {
+    this._lastCrashArgs = [dist, topSpeed, maxCombo, newPb, reason, score];
     this.crashDist.textContent = Math.round(dist);
     if (this.crashScore) this.crashScore.textContent = Math.round(score || 0);
     this.crashSpeed.textContent = Math.round(topSpeed);
@@ -794,7 +911,7 @@ export class UIController {
     this.crashNewPb.classList.toggle('show', Boolean(newPb));
     if (this.crashReason) {
       const isBear = reason === 'CAUGHT BY BEAR';
-      this.crashReason.textContent = isBear ? 'CAUGHT BY BEAR' : '';
+      this.crashReason.textContent = isBear ? t(this.lang, 'crash.bearCaught') : '';
       this.crashReason.classList.toggle('show', isBear);
     }
     this.setAppMode('CRASHED');
@@ -854,13 +971,15 @@ export class UIController {
     if (this.hudGoalFill && this.hudGoalLabel) {
       const remain = Math.max(0, 2000 - distInt);
       const goalLabel = state.endlessMode
-        ? `${this._activeStageCode} · ENDLESS`
-        : `${this._activeStageCode} · ${remain.toLocaleString()}M LEFT`;
+        ? t(this.lang, 'hud.goalEndless', { code: this._activeStageCode })
+        : t(this.lang, 'hud.goalLeft', { code: this._activeStageCode, remain: remain.toLocaleString() });
       if (goalLabel !== this._lastGoalLabel) {
         this._lastGoalLabel = goalLabel;
         this.hudGoalLabel.textContent = goalLabel;
       }
-      const prog = state.endlessMode ? 1.0 : Math.max(0, Math.min(1, state.distance / 2000));
+      const prog = state.endlessMode
+        ? ((state.distance % 2000) / 2000)
+        : Math.max(0, Math.min(1, state.distance / 2000));
       this.hudGoalFill.style.transform = `scaleX(${prog.toFixed(3)})`;
     }
 
@@ -868,8 +987,9 @@ export class UIController {
     const stageBestSpd = this._activeStagePb?.bestSpeed ?? state.pb.bestSpeed;
     const pbDist = Math.max(stageBestDist, state.distance);
     const pbSpd = Math.max(stageBestSpd, state.topSpeedKmh || 0);
-    const pbStr = this._activeStagePb?.cleared && typeof this._activeStagePb.bestTime === 'number'
-      ? `${this._activeStagePb.bestTime.toFixed(1)}S · ${Math.round(pbSpd)}KM/H`
+    const secUnit = t(this.lang, 'unit.sec');
+    const pbStr = (!state.endlessMode && this._activeStagePb?.cleared && typeof this._activeStagePb.bestTime === 'number')
+      ? `${this._activeStagePb.bestTime.toFixed(1)}${secUnit} · ${Math.round(pbSpd)}KM/H`
       : `${Math.round(pbDist)}M · ${Math.round(pbSpd)}KM/H`;
     if (pbStr !== this._lastPbStr) {
       this._lastPbStr = pbStr;
@@ -884,7 +1004,7 @@ export class UIController {
 
     if (cameraMode !== this._lastCam) {
       this._lastCam = cameraMode;
-      this.hudCam.textContent = cameraMode;
+      this.hudCam.textContent = localizeCameraMode(this.lang, cameraMode);
     }
 
     const showCombo = state.combo > 1 && state.comboTimer > 0;

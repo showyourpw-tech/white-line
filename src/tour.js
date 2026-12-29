@@ -19,8 +19,18 @@ function defaultStageRecord() {
   };
 }
 
+function defaultEndlessRecord() {
+  return {
+    bestDistance: 0,
+    bestSpeed: 0,
+    bestScore: 0,
+    bestCombo: 1
+  };
+}
+
 function defaultTourState() {
   return {
+    gameMode: 'TOUR', // 'TOUR' | 'ENDLESS'
     unlockedMax: 1,
     allUnlock: false,
     selectedStageId: 'SUNRISE_RIDGE',
@@ -28,6 +38,11 @@ function defaultTourState() {
       SUNRISE_RIDGE: defaultStageRecord(),
       GLACIER_RIVER: defaultStageRecord(),
       TWILIGHT_SUMMIT: defaultStageRecord()
+    },
+    endless: {
+      SUNRISE_RIDGE: defaultEndlessRecord(),
+      GLACIER_RIVER: defaultEndlessRecord(),
+      TWILIGHT_SUMMIT: defaultEndlessRecord()
     }
   };
 }
@@ -40,26 +55,37 @@ function loadTourState() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return base;
 
+    base.gameMode = parsed.gameMode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
     base.unlockedMax = Math.max(1, Math.min(3, Number(parsed.unlockedMax) || 1));
     base.allUnlock = Boolean(parsed.allUnlock);
     base.selectedStageId = normalizeStageId(parsed.selectedStageId);
 
     for (const st of STAGES) {
       const rec = parsed.stages?.[st.id];
-      if (!rec || typeof rec !== 'object') continue;
-      base.stages[st.id] = {
-        cleared: Boolean(rec.cleared),
-        bestTime: typeof rec.bestTime === 'number' && rec.bestTime > 0 ? rec.bestTime : null,
-        bestScore: Math.max(0, Number(rec.bestScore) || 0),
-        bestSpeed: Math.max(0, Number(rec.bestSpeed) || 0),
-        bestDistance: Math.max(0, Number(rec.bestDistance) || 0),
-        bestCombo: Math.max(1, Number(rec.bestCombo) || 1)
-      };
+      if (rec && typeof rec === 'object') {
+        base.stages[st.id] = {
+          cleared: Boolean(rec.cleared),
+          bestTime: typeof rec.bestTime === 'number' && rec.bestTime > 0 ? rec.bestTime : null,
+          bestScore: Math.max(0, Number(rec.bestScore) || 0),
+          bestSpeed: Math.max(0, Number(rec.bestSpeed) || 0),
+          bestDistance: Math.max(0, Number(rec.bestDistance) || 0),
+          bestCombo: Math.max(1, Number(rec.bestCombo) || 1)
+        };
+      }
+      const erec = parsed.endless?.[st.id];
+      if (erec && typeof erec === 'object') {
+        base.endless[st.id] = {
+          bestDistance: Math.max(0, Number(erec.bestDistance) || 0),
+          bestSpeed: Math.max(0, Number(erec.bestSpeed) || 0),
+          bestScore: Math.max(0, Number(erec.bestScore) || 0),
+          bestCombo: Math.max(1, Number(erec.bestCombo) || 1)
+        };
+      }
     }
 
-    // Ensure selected stage is actually accessible
+    // In TOUR mode, ensure selected stage is unlocked
     const meta = STAGE_BY_ID[base.selectedStageId];
-    if (!base.allUnlock && meta.stageNum > base.unlockedMax) {
+    if (base.gameMode === 'TOUR' && !base.allUnlock && meta.stageNum > base.unlockedMax) {
       base.selectedStageId = 'SUNRISE_RIDGE';
     }
     return base;
@@ -77,8 +103,8 @@ function saveTourState(state) {
 }
 
 /**
- * Manages the 3-stage Tour progression, sequential unlock state, per-stage PBs,
- * optional ALL UNLOCK toggle, and Tour Complete aggregate statistics.
+ * Manages the 3-stage Tour progression, sequential unlock state, instant Endless mode,
+ * separate Tour & Endless PBs, optional ALL UNLOCK toggle, and Tour Complete aggregate stats.
  */
 export class TourManager {
   constructor() {
@@ -95,14 +121,33 @@ export class TourManager {
     return this.state.stages[id] || defaultStageRecord();
   }
 
+  getEndlessRecord(stageId) {
+    const id = normalizeStageId(stageId);
+    return this.state.endless[id] || defaultEndlessRecord();
+  }
+
   isUnlocked(stageId) {
     const meta = this.getStageMeta(stageId);
     return this.state.allUnlock || meta.stageNum <= this.state.unlockedMax;
   }
 
+  isStageSelectable(stageId) {
+    return this.state.gameMode === 'ENDLESS' || this.isUnlocked(stageId);
+  }
+
+  setGameMode(mode) {
+    const next = mode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
+    this.state.gameMode = next;
+    if (next === 'TOUR' && !this.isUnlocked(this.state.selectedStageId)) {
+      this.state.selectedStageId = STAGES[Math.max(0, this.state.unlockedMax - 1)].id;
+    }
+    saveTourState(this.state);
+    return next;
+  }
+
   setAllUnlock(enabled) {
     this.state.allUnlock = Boolean(enabled);
-    if (!this.state.allUnlock) {
+    if (this.state.gameMode === 'TOUR' && !this.state.allUnlock) {
       const meta = this.getStageMeta(this.state.selectedStageId);
       if (meta.stageNum > this.state.unlockedMax) {
         this.state.selectedStageId = STAGES[Math.max(0, this.state.unlockedMax - 1)].id;
@@ -114,7 +159,7 @@ export class TourManager {
 
   selectStage(stageId) {
     const id = normalizeStageId(stageId);
-    if (!this.isUnlocked(id)) return false;
+    if (!this.isStageSelectable(id)) return false;
     this.state.selectedStageId = id;
     saveTourState(this.state);
     return true;
@@ -146,6 +191,34 @@ export class TourManager {
     }
     if (changed) saveTourState(this.state);
     return changed;
+  }
+
+  recordEndlessAttempt(stageId, { distance = 0, topSpeed = 0, score = 0, maxCombo = 1 } = {}) {
+    const id = normalizeStageId(stageId);
+    const rec = this.state.endless[id];
+    let newPb = false;
+    const cleanDist = Math.round(distance || 0);
+    const cleanSpeed = Math.round(topSpeed || 0);
+    const cleanScore = Math.round(score || 0);
+    const cleanCombo = Math.max(1, maxCombo || 1);
+
+    if (cleanDist > rec.bestDistance) {
+      rec.bestDistance = cleanDist;
+      newPb = true;
+    }
+    if (cleanSpeed > rec.bestSpeed) {
+      rec.bestSpeed = cleanSpeed;
+      newPb = true;
+    }
+    if (cleanScore > rec.bestScore) {
+      rec.bestScore = cleanScore;
+      newPb = true;
+    }
+    if (cleanCombo > rec.bestCombo) {
+      rec.bestCombo = cleanCombo;
+    }
+    if (newPb) saveTourState(this.state);
+    return { newPb };
   }
 
   recordStageClear(stageId, { runTime = 0, score = 0, topSpeed = 0, maxCombo = 1, distance = 2000 } = {}) {

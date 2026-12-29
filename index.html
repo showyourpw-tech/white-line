@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>WHITE LINE — Backcountry Alpine Ski</title>
-  <meta name="description" content="Pure procedural 3D backcountry alpine ski descent with 4 dynamic weather presets and optional grizzly bear chase." />
+  <meta name="description" content="Pure procedural 3D backcountry alpine ski descent with 3-stage tour, instant Endless mode, KO/EN toggle, and optional grizzly bear chase." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310203d'/%3E%3Cpath d='M5 25L14 9l5 8 4-5 4 13z' fill='%23f4f8ff'/%3E%3Cpath d='M14 9l3.5 6-2 1.2L14 14l-2 2-1.2-1z' fill='%23d94e28'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
@@ -48,40 +48,54 @@
     <!-- Bear Danger Pulsing Crimson Vignette (intensifies inside 15m) -->
     <div id="bear-danger-overlay" aria-hidden="true"></div>
 
-    <!-- Title Screen: Frameless floating logo + map selector cards + PLAY + secondary controls row -->
+    <!-- Title Screen: Frameless floating logo + language toggle + mode switch + stage cards + PLAY -->
     <section id="title-screen" aria-label="Title screen">
+      <button id="title-lang-btn" class="lang-toggle-btn title-lang-btn" type="button" aria-label="Toggle language">
+        <span class="lang-opt" data-lang="KO">KO</span>
+        <span class="lang-sep">/</span>
+        <span class="lang-opt" data-lang="EN">EN</span>
+      </button>
+
       <div class="title-center">
-        <button id="title-preset" class="preset-badge preset-badge-btn" type="button" title="Active biome or weather">SUNRISE RIDGE</button>
+        <button id="title-preset" class="preset-badge preset-badge-btn" type="button" title="Active biome or weather">선라이즈 릿지</button>
         <h1 class="title-logo">WHITE LINE</h1>
+
+        <div class="mode-selector" role="radiogroup" aria-label="Game mode">
+          <button id="mode-tour-btn" class="mode-btn active" type="button" role="radio" aria-checked="true" data-mode="TOUR" data-i18n="mode.tour">스테이지 투어</button>
+          <button id="mode-endless-btn" class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="ENDLESS" data-i18n="mode.endless">무한 주행</button>
+        </div>
+
         <div class="map-selector stage-selector" role="radiogroup" aria-label="Select stage">
           <button id="stage-1-btn" class="map-card stage-card active" type="button" role="radio" aria-checked="true" data-stage="SUNRISE_RIDGE">
-            <span class="stage-card-tag">STAGE 1</span>
-            <span class="map-card-name">SUNRISE RIDGE</span>
-            <span class="map-card-sub">SKIS &middot; ALPINE</span>
-            <span class="stage-card-meta" id="stage-1-meta">READY</span>
+            <span class="stage-card-tag" data-i18n="stage.1.tag">STAGE 1</span>
+            <span class="map-card-name" data-i18n="stage.1.name">SUNRISE RIDGE</span>
+            <span class="map-card-sub" data-i18n="stage.1.sub">스키 · 황금 설원</span>
+            <span class="stage-card-meta" id="stage-1-meta">준비됨</span>
           </button>
           <button id="stage-2-btn" class="map-card stage-card locked" type="button" role="radio" aria-checked="false" data-stage="GLACIER_RIVER">
-            <span class="stage-card-tag">STAGE 2</span>
-            <span class="map-card-name">GLACIER RIVER</span>
-            <span class="map-card-sub">SKATES &middot; CANYON</span>
-            <span class="stage-card-meta" id="stage-2-meta">LOCKED</span>
+            <span class="stage-card-tag" data-i18n="stage.2.tag">STAGE 2</span>
+            <span class="map-card-name" data-i18n="stage.2.name">GLACIER RIVER</span>
+            <span class="map-card-sub" data-i18n="stage.2.sub">스케이트 · 빙하 협곡</span>
+            <span class="stage-card-meta" id="stage-2-meta">잠김</span>
           </button>
           <button id="stage-3-btn" class="map-card stage-card locked" type="button" role="radio" aria-checked="false" data-stage="TWILIGHT_SUMMIT">
-            <span class="stage-card-tag">STAGE 3</span>
-            <span class="map-card-name">TWILIGHT SUMMIT</span>
-            <span class="map-card-sub">AURORA &middot; FINALE</span>
-            <span class="stage-card-meta" id="stage-3-meta">LOCKED</span>
+            <span class="stage-card-tag" data-i18n="stage.3.tag">STAGE 3</span>
+            <span class="map-card-name" data-i18n="stage.3.name">TWILIGHT SUMMIT</span>
+            <span class="map-card-sub" data-i18n="stage.3.sub">오로라 · 눈/빙판 피날레</span>
+            <span class="stage-card-meta" id="stage-3-meta">잠김</span>
           </button>
         </div>
-        <button id="play-btn" type="button">PLAY</button>
+
+        <button id="play-btn" type="button" data-i18n="title.play">플레이</button>
+
         <div class="title-secondary-row">
-          <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
-          <button id="title-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">GHOST: ON</button>
-          <button id="title-unlock-btn" class="bear-toggle-btn unlock-toggle-btn" type="button" aria-pressed="false">ALL UNLOCK: OFF</button>
-          <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">HOW TO PLAY</button>
+          <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">곰 추격: ON</button>
+          <button id="title-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">고스트: ON</button>
+          <button id="title-unlock-btn" class="bear-toggle-btn unlock-toggle-btn" type="button" aria-pressed="false">전체 해금: OFF</button>
+          <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal" data-i18n="title.help">조작법</button>
         </div>
       </div>
-      <div class="title-hint">A/D CARVE &middot; W TUCK &middot; S SLIDE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; R RESET &middot; P PAUSE &middot; M SFX/MENU</div>
+      <div class="title-hint" data-i18n="title.hint">A/D 카빙 · W 턱 · S 슬라이드 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴</div>
     </section>
 
     <!-- Minimalist Translucent Dark Capsule HUD -->
@@ -93,27 +107,27 @@
           <span class="hud-unit">M</span>
         </div>
         <div id="hud-goal-wrap" class="hud-goal-wrap">
-          <span id="hud-goal-label" class="hud-goal-label">S1 &middot; 2,000M LEFT</span>
+          <span id="hud-goal-label" class="hud-goal-label">S1 · 2,000M 남음</span>
           <div class="hud-goal-bar"><div id="hud-goal-fill"></div></div>
         </div>
         <div class="hud-sub">
-          <span class="hud-label">PB</span>
-          <span id="hud-pb">0M &middot; 0KM/H</span>
+          <span class="hud-label" data-i18n="hud.pb">최고</span>
+          <span id="hud-pb">0M · 0KM/H</span>
         </div>
         <div id="hud-score-wrap" class="hud-sub hud-score-wrap">
-          <span class="hud-label">PTS</span>
+          <span class="hud-label" data-i18n="hud.pts">점수</span>
           <span id="hud-score">0</span>
         </div>
-        <div id="hud-preset" class="hud-preset-label">SUNRISE RIDGE</div>
+        <div id="hud-preset" class="hud-preset-label">선라이즈 릿지</div>
       </div>
 
       <!-- Top-Center Rearview Mirror Frame + Bear Pursuit Distance Capsule -->
       <div class="hud-top-center-stack">
         <div id="rearview-frame" class="rearview-frame" aria-hidden="true">
-          <span class="rearview-tag">REAR</span>
+          <span class="rearview-tag" data-i18n="hud.rear">후방</span>
         </div>
         <div id="hud-bear-wrap" class="hud-top-center" aria-live="polite">
-          <span class="hud-bear-label">BEAR</span>
+          <span class="hud-bear-label" data-i18n="hud.bear">곰</span>
           <span id="hud-bear" class="hud-bear-value">22</span>
           <span class="hud-bear-unit">M</span>
         </div>
@@ -121,25 +135,25 @@
 
       <div class="hud-top-right">
         <button id="hud-cam-btn" class="hud-cam-label" type="button" aria-label="Switch camera">
-          <span id="hud-cam">CHASE</span>
+          <span id="hud-cam">추격캠</span>
         </button>
         <button id="hud-pause-btn" class="hud-mute-label" type="button" aria-label="Pause game">
           <span>II</span>
         </button>
         <button id="hud-mute-btn" class="hud-mute-label" type="button" aria-label="Toggle sound">
-          <span id="hud-mute">SFX</span>
+          <span id="hud-mute" data-i18n="hud.sfx">소리</span>
         </button>
       </div>
 
       <div id="stage-intro-banner" class="stage-intro-banner" aria-live="polite">
-        <div id="stage-intro-kicker" class="stage-intro-kicker">STAGE 1</div>
+        <div id="stage-intro-kicker" class="stage-intro-kicker">스테이지 1</div>
         <div id="stage-intro-title" class="stage-intro-title">SUNRISE RIDGE</div>
-        <div id="stage-intro-sub" class="stage-intro-sub">SKIS &middot; ALPINE PEAK</div>
+        <div id="stage-intro-sub" class="stage-intro-sub">스키 · 황금 설원</div>
       </div>
 
       <div id="hud-trick" class="hud-trick" aria-live="polite"></div>
       <div class="hud-center-callout" id="hud-callout" aria-live="polite"></div>
-      <div id="run-hint" class="run-hint" aria-hidden="true">A/D CARVE &middot; W TUCK &middot; S BRAKE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; P PAUSE</div>
+      <div id="run-hint" class="run-hint" aria-hidden="true" data-i18n="run.hint">A/D 카빙 · W 턱 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지</div>
 
       <div class="hud-bottom-left">
         <div class="hud-combo" id="hud-combo-wrap">
@@ -154,7 +168,7 @@
           <span class="hud-unit">KM/H</span>
         </div>
         <div class="hud-boost-wrap" id="hud-boost-wrap">
-          <span class="hud-boost-label">BOOST</span>
+          <span class="hud-boost-label" data-i18n="hud.boost">부스트</span>
           <div class="hud-boost-bar"><div id="hud-boost-fill"></div></div>
         </div>
       </div>
@@ -163,18 +177,23 @@
     <!-- Pause Overlay (ESC / P / II button) -->
     <section id="pause-screen" aria-label="Pause menu">
       <div class="crash-content">
-        <div class="pause-title">PAUSED</div>
+        <div class="pause-title" data-i18n="pause.title">일시정지</div>
         <div class="title-secondary-row">
-          <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
-          <button id="pause-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">GHOST: ON</button>
-          <button id="pause-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">CONTROLS</button>
+          <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">곰 추격: ON</button>
+          <button id="pause-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">고스트: ON</button>
+          <button id="pause-lang-btn" class="lang-toggle-btn" type="button" aria-label="Toggle language">
+            <span class="lang-opt" data-lang="KO">KO</span>
+            <span class="lang-sep">/</span>
+            <span class="lang-opt" data-lang="EN">EN</span>
+          </button>
+          <button id="pause-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal" data-i18n="pause.controls">조작법</button>
         </div>
         <div class="pause-actions">
-          <button id="resume-btn" class="crash-cta" type="button">RESUME</button>
-          <button id="pause-restart-btn" class="crash-cta crash-cta-dim" type="button">RESTART (R)</button>
-          <button id="pause-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M)</button>
+          <button id="resume-btn" class="crash-cta" type="button" data-i18n="pause.resume">계속하기</button>
+          <button id="pause-restart-btn" class="crash-cta crash-cta-dim" type="button" data-i18n="pause.restart">재시작 (R)</button>
+          <button id="pause-menu-btn" class="crash-cta crash-cta-dim" type="button" data-i18n="pause.menu">메인 메뉴 (M)</button>
         </div>
-        <div class="pause-hint">P / ESC RESUME &middot; R RESTART &middot; M MAIN MENU</div>
+        <div class="pause-hint" data-i18n="pause.hint">P / ESC 계속 · R 재시작 · M 메인 메뉴</div>
       </div>
     </section>
 
@@ -182,33 +201,61 @@
     <section id="controls-modal" class="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-modal-title" aria-hidden="true">
       <div class="controls-card">
         <div class="controls-header">
-          <h2 id="controls-modal-title" class="controls-title">HOW TO PLAY</h2>
+          <h2 id="controls-modal-title" class="controls-title" data-i18n="controls.title">조작법 및 가이드</h2>
           <button id="controls-close-btn" class="controls-close-btn" type="button" aria-label="Close controls">&times;</button>
         </div>
 
-        <div class="controls-section-label">CONTROLS</div>
+        <div class="controls-section-label" data-i18n="controls.secKeys">조작키</div>
         <div class="controls-grid">
-          <div class="controls-item"><span class="keycap">A / D</span><span>또는 &larr;/&rarr; 카빙 · 공중 360&deg; 스핀</span></div>
-          <div class="controls-item"><span class="keycap">W / &uarr;</span><span>턱 가속 · 공중 그랩</span></div>
-          <div class="controls-item"><span class="keycap">S / &darr;</span><span>파워 슬라이드 (감속)</span></div>
-          <div class="controls-item"><span class="keycap">SPACE</span><span>점프 (공중 홀드: 그랩)</span></div>
-          <div class="controls-item"><span class="keycap">SHIFT + DIR</span><span>백플립 · 스핀 · 그랩</span></div>
-          <div class="controls-item"><span class="keycap">C</span><span>카메라 (CHASE / FPV / DRONE / CINEMATIC)</span></div>
-          <div class="controls-item"><span class="keycap">B</span><span>후방 시점 (누르는 동안)</span></div>
-          <div class="controls-item"><span class="keycap">P / ESC</span><span>일시정지 / 종료 시 메인 메뉴</span></div>
-          <div class="controls-item"><span class="keycap">R / M</span><span>재시작 / 사운드 · 메인 메뉴</span></div>
+          <div class="controls-item"><span class="keycap">A / D</span><span data-i18n="controls.k.carve">또는 ←/→ 카빙 · 공중 360° 스핀</span></div>
+          <div class="controls-item"><span class="keycap">W / &uarr;</span><span data-i18n="controls.k.tuck">턱 가속 · 공중 그랩</span></div>
+          <div class="controls-item"><span class="keycap">S / &darr;</span><span data-i18n="controls.k.slide">파워 슬라이드 (감속)</span></div>
+          <div class="controls-item"><span class="keycap">SPACE</span><span data-i18n="controls.k.jump">점프 (공중 홀드: 그랩)</span></div>
+          <div class="controls-item"><span class="keycap">SHIFT + DIR</span><span data-i18n="controls.k.trick">백플립 · 스핀 · 그랩</span></div>
+          <div class="controls-item"><span class="keycap">C</span><span data-i18n="controls.k.cam">카메라 전환 (추격 / 고글 / 드론 / 시네마틱)</span></div>
+          <div class="controls-item"><span class="keycap">B</span><span data-i18n="controls.k.rear">후방 시점 (누르는 동안)</span></div>
+          <div class="controls-item"><span class="keycap">P / ESC</span><span data-i18n="controls.k.pause">일시정지 / 종료 시 메인 메뉴</span></div>
+          <div class="controls-item"><span class="keycap">R / M</span><span data-i18n="controls.k.restart">재시작 / 소리 · 메인 메뉴</span></div>
         </div>
 
-        <div class="controls-section-label">MAPS, TRICKS &amp; GHOST</div>
+        <div class="controls-section-label" data-i18n="controls.secStages">3단계 스테이지 &amp; 모드</div>
+        <div id="controls-stages-section" class="controls-stage-list">
+          <div class="controls-stage-row stage-row-1">
+            <span class="controls-stage-badge">S1</span>
+            <div class="controls-stage-info">
+              <strong class="controls-stage-name">SUNRISE RIDGE</strong>
+              <span data-i18n="controls.s1.desc">스키 / 황금빛 아침 설원 2,000m (입문·리듬)</span>
+            </div>
+          </div>
+          <div class="controls-stage-row stage-row-2">
+            <span class="controls-stage-badge">S2</span>
+            <div class="controls-stage-info">
+              <strong class="controls-stage-name">GLACIER RIVER</strong>
+              <span data-i18n="controls.s2.desc">아이스 스케이트 자동 전환 / 빙하 강·폭포 협곡 2,000m (스피드·드리프트)</span>
+            </div>
+          </div>
+          <div class="controls-stage-row stage-row-3">
+            <span class="controls-stage-badge">S3</span>
+            <div class="controls-stage-info">
+              <strong class="controls-stage-name">TWILIGHT SUMMIT</strong>
+              <span data-i18n="controls.s3.desc">스키·빙판 하이브리드 / 석양~오로라 눈보라 2,000m (피날레)</span>
+            </div>
+          </div>
+          <div class="controls-mode-box">
+            <div data-i18n="controls.mode.tour">STAGE TOUR: 각 스테이지 2,000m 결승선을 통과해 순서대로 해금하는 완주형 모드입니다.</div>
+            <div data-i18n="controls.mode.endless">ENDLESS: 해금 없이 처음부터 거리 제한 없이 바이옴이 순환되는 무한 주행 모드입니다 (PB·고스트 별도 저장).</div>
+          </div>
+        </div>
+
+        <div class="controls-section-label" data-i18n="controls.secRules">게이트 · 트릭 · 고스트</div>
         <ul class="controls-tips">
-          <li><strong>SLALOM GATES</strong>: 빨강/파랑 깃발 게이트를 통과하면 <strong>GATE!</strong> 콤보, <strong>PTS</strong> 보상, 짧은 <strong>BOOST</strong> 게이지가 충전됩니다.</li>
-          <li><strong>AIR TRICKS</strong>: 공중에서 <strong>A/D</strong>를 길게 누르면 <strong>360&deg; SPIN</strong>, <strong>W / Space</strong>는 <strong>GRAB</strong>! 자세를 맞춰 착지하면 <strong>CLEAN LANDING</strong> 부스트가 발동됩니다.</li>
-          <li><strong>GHOST REPLAY</strong>: <strong>GHOST: ON/OFF</strong>로 각 맵별 최고 기록(<strong>PB</strong>) 푸른 잔상 캐릭터와 실시간으로 기록 경쟁할 수 있습니다.</li>
-          <li><strong>3-STAGE TOUR</strong>: <strong>S1 SUNRISE RIDGE</strong>(스키) &rarr; <strong>S2 GLACIER RIVER</strong>(스케이트 · 빙하 협곡) &rarr; <strong>S3 TWILIGHT SUMMIT</strong>(오로라 · 눈/빙판 혼합 · 연속 게이트). 각 2,000m 완주 시 다음 스테이지 해금!</li>
+          <li data-i18n="controls.tip.gates">SLALOM GATES: 빨강/파랑 깃발 게이트를 통과하면 콤보 상승, PTS 보상, 짧은 BOOST 게이지가 충전됩니다.</li>
+          <li data-i18n="controls.tip.tricks">AIR TRICKS: 공중에서 A/D를 길게 누르면 360° 스핀, W / Space는 그랩! 자세를 맞춰 착지하면 클린 랜딩 부스트가 발동됩니다.</li>
+          <li data-i18n="controls.tip.ghost">GHOST REPLAY: 고스트 ON/OFF로 모드·코스별 최고 기록(PB) 푸른 잔상 캐릭터와 실시간으로 기록 경쟁할 수 있습니다.</li>
         </ul>
 
         <div class="controls-footer">
-          <button id="controls-done-btn" class="crash-cta" type="button">GOT IT</button>
+          <button id="controls-done-btn" class="crash-cta" type="button" data-i18n="controls.done">확인</button>
         </div>
       </div>
     </section>
@@ -216,38 +263,38 @@
     <!-- Finish Overlay: Stage Clear / Tour Complete -->
     <section id="finish-screen" aria-label="Course complete">
       <div class="crash-content">
-        <div id="finish-kicker" class="finish-kicker">BASECAMP REACHED</div>
-        <div id="finish-new-pb" class="crash-new-pb">NEW PB</div>
+        <div id="finish-kicker" class="finish-kicker">스테이지 1 클리어</div>
+        <div id="finish-new-pb" class="crash-new-pb" data-i18n="finish.newPb">신기록!</div>
         <div class="crash-primary">
           <span class="finish-dist">2,000</span><span class="crash-unit">M</span>
         </div>
         <div id="finish-map-name" class="finish-map-name">SUNRISE RIDGE</div>
         <div class="crash-stats">
-          <span>PTS <strong id="finish-score">0</strong></span>
+          <span><span data-i18n="stat.pts">점수</span> <strong id="finish-score">0</strong></span>
           <span class="crash-sep">&middot;</span>
-          <span>TOP <strong id="finish-speed">0</strong> KM/H</span>
+          <span><span data-i18n="stat.top">최고속</span> <strong id="finish-speed">0</strong> KM/H</span>
           <span class="crash-sep">&middot;</span>
-          <span>MAX <strong id="finish-combo">x1</strong></span>
+          <span><span data-i18n="stat.max">최대 콤보</span> <strong id="finish-combo">x1</strong></span>
           <span class="crash-sep">&middot;</span>
-          <span>TIME <strong id="finish-time">0.0S</strong></span>
+          <span><span data-i18n="stat.time">시간</span> <strong id="finish-time">0.0초</strong></span>
         </div>
         <div id="finish-tour-summary" class="finish-tour-summary">
-          <div class="finish-tour-label">3-STAGE TOUR TOTAL</div>
+          <div class="finish-tour-label" data-i18n="finish.tourLabel">3스테이지 투어 합산</div>
           <div class="finish-tour-row">
-            <span>TIME <strong id="tour-total-time">0.0S</strong></span>
+            <span><span data-i18n="stat.time">시간</span> <strong id="tour-total-time">0.0초</strong></span>
             <span class="crash-sep">&middot;</span>
-            <span>PTS <strong id="tour-total-score">0</strong></span>
+            <span><span data-i18n="stat.pts">점수</span> <strong id="tour-total-score">0</strong></span>
             <span class="crash-sep">&middot;</span>
-            <span>PEAK <strong id="tour-peak-speed">0</strong> KM/H</span>
+            <span><span data-i18n="stat.peak">최고속</span> <strong id="tour-peak-speed">0</strong> KM/H</span>
             <span class="crash-sep">&middot;</span>
-            <span>MAX <strong id="tour-max-combo">x1</strong></span>
+            <span><span data-i18n="stat.max">최대 콤보</span> <strong id="tour-max-combo">x1</strong></span>
           </div>
         </div>
         <div class="pause-actions">
-          <button id="finish-next-btn" class="crash-cta finish-next-cta hidden-btn" type="button">NEXT STAGE</button>
-          <button id="finish-replay-btn" class="crash-cta" type="button">RETRY</button>
-          <button id="finish-endless-btn" class="crash-cta finish-endless-cta hidden-btn" type="button">ENDLESS MODE</button>
-          <button id="finish-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M)</button>
+          <button id="finish-next-btn" class="crash-cta finish-next-cta hidden-btn" type="button" data-i18n="finish.nextStage">다음 스테이지</button>
+          <button id="finish-replay-btn" class="crash-cta" type="button">다시 도전</button>
+          <button id="finish-endless-btn" class="crash-cta finish-endless-cta hidden-btn" type="button" data-i18n="finish.endless">무한 주행 계속</button>
+          <button id="finish-menu-btn" class="crash-cta crash-cta-dim" type="button" data-i18n="finish.menu">메인 메뉴 (M)</button>
         </div>
       </div>
     </section>
@@ -256,21 +303,21 @@
     <section id="crash-screen" aria-label="Run summary">
       <div class="crash-content">
         <div id="crash-reason" class="crash-reason"></div>
-        <div id="crash-new-pb" class="crash-new-pb">NEW PB</div>
+        <div id="crash-new-pb" class="crash-new-pb" data-i18n="finish.newPb">신기록!</div>
         <div class="crash-primary">
           <span id="crash-dist">0</span><span class="crash-unit">M</span>
         </div>
         <div class="crash-stats">
-          <span>PTS <strong id="crash-score">0</strong></span>
+          <span><span data-i18n="stat.pts">점수</span> <strong id="crash-score">0</strong></span>
           <span class="crash-sep">&middot;</span>
-          <span>TOP <strong id="crash-speed">0</strong> KM/H</span>
+          <span><span data-i18n="stat.top">최고속</span> <strong id="crash-speed">0</strong> KM/H</span>
           <span class="crash-sep">&middot;</span>
-          <span>MAX <strong id="crash-combo">x1</strong></span>
+          <span><span data-i18n="stat.max">최대 콤보</span> <strong id="crash-combo">x1</strong></span>
         </div>
-        <button id="crash-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+        <button id="crash-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">곰 추격: ON</button>
         <div class="pause-actions">
-          <button id="retry-btn" class="crash-cta" type="button">R / TAP TO DROP AGAIN</button>
-          <button id="crash-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M / ESC)</button>
+          <button id="retry-btn" class="crash-cta" type="button" data-i18n="crash.retry">R / 탭하여 다시 도전</button>
+          <button id="crash-menu-btn" class="crash-cta crash-cta-dim" type="button" data-i18n="crash.menu">메인 메뉴 (M / ESC)</button>
         </div>
       </div>
     </section>
@@ -280,12 +327,12 @@
       <div id="touch-left" class="touch-zone touch-left" aria-label="Carve left"></div>
       <div id="touch-right" class="touch-zone touch-right" aria-label="Carve right"></div>
       <div class="mobile-buttons-left">
-        <button id="btn-slide" class="mobile-btn" type="button">SLIDE</button>
-        <button id="btn-tuck" class="mobile-btn" type="button">TUCK</button>
+        <button id="btn-slide" class="mobile-btn" type="button" data-i18n="mobile.slide">슬라이드</button>
+        <button id="btn-tuck" class="mobile-btn" type="button" data-i18n="mobile.tuck">턱</button>
       </div>
       <div class="mobile-buttons-right">
-        <button id="btn-cam" class="mobile-btn mobile-btn-sm" type="button">CAM</button>
-        <button id="btn-jump" class="mobile-btn mobile-btn-primary" type="button">JUMP</button>
+        <button id="btn-cam" class="mobile-btn mobile-btn-sm" type="button" data-i18n="mobile.cam">캠</button>
+        <button id="btn-jump" class="mobile-btn mobile-btn-primary" type="button" data-i18n="mobile.jump">점프</button>
       </div>
     </div>
   </div>
