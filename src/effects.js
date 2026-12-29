@@ -1,0 +1,461 @@
+import * as THREE from 'three';
+import { createSnowParticleMaterial, createCarveTrailMaterial } from './shader.js';
+
+const TRAIL_SEGMENTS = 150;
+const POWDER_COUNT = 2000;
+const SPINDRIFT_COUNT = 1600;
+
+class SkiRibbonTrail {
+  constructor(scene, material) {
+    this.scene = scene;
+    this.maxSegs = TRAIL_SEGMENTS;
+    this.head = 0;
+    this.count = 0;
+
+    // 2 vertices per segment (left edge, right edge)
+    const vCount = this.maxSegs * 2;
+    this.positions = new Float32Array(vCount * 3);
+    this.uvs = new Float32Array(vCount * 2);
+    this.alphas = new Float32Array(vCount);
+    const indices = new Uint16Array((this.maxSegs - 1) * 6);
+
+    for (let i = 0; i < this.maxSegs - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      const idx = i * 6;
+      indices[idx] = a;
+      indices[idx + 1] = b;
+      indices[idx + 2] = c;
+      indices[idx + 3] = b;
+      indices[idx + 4] = d;
+      indices[idx + 5] = c;
+    }
+
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    this.geo.setAttribute('uv', new THREE.BufferAttribute(this.uvs, 2));
+    this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1));
+    this.geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+    this.mesh = new THREE.Mesh(this.geo, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.scene.add(this.mesh);
+
+    this.samples = [];
+    for (let i = 0; i < this.maxSegs; i++) {
+      this.samples.push({ lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0, active: false, age: 0 });
+    }
+    this.reset();
+  }
+
+  reset() {
+    this.count = 0;
+    this.samples.length = 0;
+    for (let i = 0; i < this.maxSegs; i++) {
+      this.samples.push({ lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0, active: false, age: 0 });
+    }
+    this.alphas.fill(0);
+    this.geo.attributes.aAlpha.needsUpdate = true;
+    this.geo.setDrawRange(0, 0);
+  }
+
+  pushSample(cx, cy, cz, rightX, rightY, rightZ, halfWidth, active) {
+    // Shift existing samples back (fast fixed array)
+    for (let i = this.maxSegs - 1; i > 0; i--) {
+      const dst = this.samples[i];
+      const src = this.samples[i - 1];
+      dst.lx = src.lx;
+      dst.ly = src.ly;
+      dst.lz = src.lz;
+      dst.rx = src.rx;
+      dst.ry = src.ry;
+      dst.rz = src.rz;
+      dst.active = src.active;
+      dst.age = src.age + 1;
+    }
+
+    const head = this.samples[0];
+    const hw = active ? halfWidth : 0;
+    head.lx = cx - rightX * hw;
+    head.ly = cy - rightY * hw;
+    head.lz = cz - rightZ * hw;
+    head.rx = cx + rightX * hw;
+    head.ry = cy + rightY * hw;
+    head.rz = cz + rightZ * hw;
+    head.active = active;
+    head.age = 0;
+
+    this.count = Math.min(this.maxSegs, this.count + 1);
+  }
+
+  upload() {
+    const pos = this.positions;
+    const uv = this.uvs;
+    const al = this.alphas;
+
+    for (let i = 0; i < this.count; i++) {
+      const s = this.samples[i];
+      const i2 = i * 2;
+      const p6 = i2 * 3;
+      const u4 = i2 * 2;
+
+      pos[p6] = s.lx;
+      pos[p6 + 1] = s.ly;
+      pos[p6 + 2] = s.lz;
+      pos[p6 + 3] = s.rx;
+      pos[p6 + 4] = s.ry;
+      pos[p6 + 5] = s.rz;
+
+      const vCoord = i / (this.maxSegs - 1);
+      uv[u4] = 0;
+      uv[u4 + 1] = vCoord;
+      uv[u4 + 2] = 1;
+      uv[u4 + 3] = vCoord;
+
+      const fade = s.active ? Math.max(0, 1 - i / (this.maxSegs - 1)) : 0;
+      al[i2] = fade;
+      al[i2 + 1] = fade;
+    }
+
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.uv.needsUpdate = true;
+    this.geo.attributes.aAlpha.needsUpdate = true;
+    this.geo.setDrawRange(0, Math.max(0, (this.count - 1) * 6));
+  }
+}
+
+export class EffectsSystem {
+  constructor(scene, terrain) {
+    this.scene = scene;
+    this.terrain = terrain;
+
+    this.trailMat = createCarveTrailMaterial();
+    this.leftTrail = new SkiRibbonTrail(scene, this.trailMat);
+    this.rightTrail = new SkiRibbonTrail(scene, this.trailMat);
+    this._trailAccum = 0;
+    this._wasGrounded = false;
+
+    this._initPowderSystem();
+    this._initSpindrift();
+  }
+
+  _initPowderSystem() {
+    this.powderMat = createSnowParticleMaterial();
+    this.powderGeo = new THREE.BufferGeometry();
+    this.pPos = new Float32Array(POWDER_COUNT * 3);
+    this.pVel = new Float32Array(POWDER_COUNT * 3);
+    this.pLife = new Float32Array(POWDER_COUNT);
+    this.pMaxLife = new Float32Array(POWDER_COUNT);
+    this.pSize = new Float32Array(POWDER_COUNT);
+    this.pAlpha = new Float32Array(POWDER_COUNT);
+    this.pCursor = 0;
+
+    this.powderGeo.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
+    this.powderGeo.setAttribute('aSize', new THREE.BufferAttribute(this.pSize, 1));
+    this.powderGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.pAlpha, 1));
+
+    this.powderPoints = new THREE.Points(this.powderGeo, this.powderMat);
+    this.powderPoints.frustumCulled = false;
+    this.powderPoints.renderOrder = 3;
+    this.scene.add(this.powderPoints);
+  }
+
+  _initSpindrift() {
+    this.driftMat = createSnowParticleMaterial();
+    this.driftGeo = new THREE.BufferGeometry();
+    this.dPos = new Float32Array(SPINDRIFT_COUNT * 3);
+    this.dSize = new Float32Array(SPINDRIFT_COUNT);
+    this.dAlpha = new Float32Array(SPINDRIFT_COUNT);
+    this.dSpeed = new Float32Array(SPINDRIFT_COUNT);
+
+    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
+      this.dPos[i * 3] = (Math.random() - 0.5) * 90;
+      this.dPos[i * 3 + 1] = Math.random() * 28 - 4;
+      this.dPos[i * 3 + 2] = -Math.random() * 80 + 10;
+      this.dSize[i] = 0.25 + Math.random() * 0.45;
+      this.dAlpha[i] = 0.20 + Math.random() * 0.34;
+      this.dSpeed[i] = 0.65 + Math.random() * 0.9;
+    }
+    this.dBaseSize = Float32Array.from(this.dSize);
+    this._driftCount = 550;
+    this._driftFall = 1.4;
+    this._driftWindX = -9.5;
+
+    this.driftGeo.setAttribute('position', new THREE.BufferAttribute(this.dPos, 3));
+    this.driftGeo.setAttribute('aSize', new THREE.BufferAttribute(this.dSize, 1));
+    this.driftGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.dAlpha, 1));
+    this.driftGeo.setDrawRange(0, this._driftCount);
+
+    this.driftPoints = new THREE.Points(this.driftGeo, this.driftMat);
+    this.driftPoints.frustumCulled = false;
+    this.driftPoints.renderOrder = 4;
+    this.scene.add(this.driftPoints);
+  }
+
+  applyPreset(preset) {
+    if (!preset) return;
+    this._driftCount = Math.min(SPINDRIFT_COUNT, preset.spindriftCount || 550);
+    this._driftFall = preset.spindriftFall ?? 1.4;
+    this._driftWindX = preset.spindriftWindX ?? -9.5;
+    const sizeScale = preset.spindriftSizeScale ?? 1.0;
+
+    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
+      this.dSize[i] = this.dBaseSize[i] * sizeScale;
+    }
+    this.driftGeo.attributes.aSize.needsUpdate = true;
+    this.driftGeo.setDrawRange(0, this._driftCount);
+
+    if (this.powderMat.uniforms.uSunRim) {
+      this.powderMat.uniforms.uSunRim.value.set(preset.sprayRim);
+      this.powderMat.uniforms.uCoreColor.value.set(preset.sprayCore);
+    }
+    if (this.driftMat.uniforms.uSunRim) {
+      this.driftMat.uniforms.uSunRim.value.set(preset.sprayRim);
+      this.driftMat.uniforms.uCoreColor.value.set(preset.sprayCore);
+    }
+  }
+
+  emitBearSpray(x, y, z, heading, speed) {
+    const fwdX = -Math.sin(heading);
+    const fwdZ = -Math.cos(heading);
+    const rightX = Math.cos(heading);
+    const rightZ = -Math.sin(heading);
+    for (let i = 0; i < 6; i++) {
+      const side = (Math.random() - 0.5) * 1.1;
+      this._spawnPowder(
+        x - fwdX * 0.9 + rightX * side,
+        y + 0.22,
+        z - fwdZ * 0.9 + rightZ * side,
+        rightX * (Math.random() - 0.5) * 3.8 - fwdX * speed * 0.14,
+        1.4 + Math.random() * 2.8,
+        rightZ * (Math.random() - 0.5) * 3.8 - fwdZ * speed * 0.14,
+        1.35 + Math.random() * 1.65,
+        0.48 + Math.random() * 0.45
+      );
+    }
+  }
+
+  _spawnPowder(x, y, z, vx, vy, vz, size, life) {
+    const i = this.pCursor;
+    this.pCursor = (this.pCursor + 1) % POWDER_COUNT;
+    const i3 = i * 3;
+    this.pPos[i3] = x;
+    this.pPos[i3 + 1] = y;
+    this.pPos[i3 + 2] = z;
+    this.pVel[i3] = vx;
+    this.pVel[i3 + 1] = vy;
+    this.pVel[i3 + 2] = vz;
+    this.pSize[i] = size;
+    this.pLife[i] = life;
+    this.pMaxLife[i] = life;
+    this.pAlpha[i] = 0.65;
+  }
+
+  emitBoostBurst(x, y, z, heading) {
+    const fwdX = -Math.sin(heading);
+    const fwdZ = -Math.cos(heading);
+    const rightX = Math.cos(heading);
+    const rightZ = -Math.sin(heading);
+    for (let i = 0; i < 42; i++) {
+      const side = (Math.random() - 0.5) * 1.4;
+      this._spawnPowder(
+        x - fwdX * 0.7 + rightX * side,
+        y + 0.22 + Math.random() * 0.35,
+        z - fwdZ * 0.7 + rightZ * side,
+        rightX * side * 3.8 - fwdX * (8.0 + Math.random() * 8.0),
+        1.6 + Math.random() * 3.6,
+        rightZ * side * 3.8 - fwdZ * (8.0 + Math.random() * 8.0),
+        1.45 + Math.random() * 1.8,
+        0.48 + Math.random() * 0.45
+      );
+    }
+  }
+
+  emitLandingBurst(x, y, z, intensity = 1.0) {
+    const count = Math.floor(55 + intensity * 65);
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (2.8 + Math.random() * 7.5) * (0.7 + intensity * 0.45);
+      this._spawnPowder(
+        x + Math.cos(ang) * 0.45,
+        y + 0.18,
+        z + Math.sin(ang) * 0.45,
+        Math.cos(ang) * spd,
+        2.0 + Math.random() * 4.2 * intensity,
+        Math.sin(ang) * spd,
+        1.1 + Math.random() * 2.2,
+        0.55 + Math.random() * 0.7
+      );
+    }
+  }
+
+  emitCrashBurst(x, y, z) {
+    for (let i = 0; i < 160; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 3.5 + Math.random() * 12.0;
+      this._spawnPowder(
+        x + (Math.random() - 0.5) * 0.8,
+        y + 0.3,
+        z + (Math.random() - 0.5) * 0.8,
+        Math.cos(ang) * spd,
+        2.5 + Math.random() * 7.5,
+        Math.sin(ang) * spd,
+        1.4 + Math.random() * 2.8,
+        0.75 + Math.random() * 0.9
+      );
+    }
+  }
+
+  reset() {
+    this.leftTrail.reset();
+    this.rightTrail.reset();
+    this.pLife.fill(0);
+    this.pAlpha.fill(0);
+    this.powderGeo.attributes.aAlpha.needsUpdate = true;
+    this._trailAccum = 0;
+    this._wasGrounded = false;
+  }
+
+  update(state, camera, dt, isTitle = false) {
+    // 1. Dual carving ribbon trails
+    if (!isTitle) {
+      const rightX = Math.cos(state.heading);
+      const rightZ = -Math.sin(state.heading);
+      const fwdX = -Math.sin(state.heading);
+      const fwdZ = -Math.cos(state.heading);
+
+      this._trailAccum += dt;
+      if (this._trailAccum >= 0.020) {
+        this._trailAccum = 0;
+        const active = state.grounded && !state.crashed;
+        const n = state.normal;
+        const lift = 0.06;
+        const width = 0.15 + Math.abs(state.edgeAngle) * 0.11 + (state.isSliding ? 0.20 : 0);
+        const skiOffset = 0.22;
+
+        const baseX = state.x - fwdX * 0.35 + n.x * lift;
+        const baseY = state.y + n.y * lift;
+        const baseZ = state.z - fwdZ * 0.35 + n.z * lift;
+
+        // Break ribbon cleanly if jumping
+        const connect = active && this._wasGrounded;
+        const lcx = baseX - rightX * skiOffset;
+        const lcz = baseZ - rightZ * skiOffset;
+        const rcx = baseX + rightX * skiOffset;
+        const rcz = baseZ + rightZ * skiOffset;
+        const lBaseY = this.terrain.getHeight(lcx, lcz) + 0.06;
+        const rBaseY = this.terrain.getHeight(rcx, rcz) + 0.06;
+        const rightSlopeY =
+          (this.terrain.getHeight(rcx + rightX * 0.25, rcz + rightZ * 0.25) -
+            this.terrain.getHeight(lcx - rightX * 0.25, lcz - rightZ * 0.25)) *
+          0.35;
+
+        this.leftTrail.pushSample(
+          lcx,
+          lBaseY,
+          lcz,
+          rightX, rightSlopeY * 0.3, rightZ,
+          width, connect
+        );
+        this.rightTrail.pushSample(
+          rcx,
+          rBaseY,
+          rcz,
+          rightX, rightSlopeY * 0.3, rightZ,
+          width, connect
+        );
+        this.leftTrail.upload();
+        this.rightTrail.upload();
+        this._wasGrounded = active;
+      }
+
+      // 2. Backlit powder spray scaled dynamically with speed, edge angle, slide & boost
+      if (state.grounded && !state.crashed && state.speedKmh > 14) {
+        const edgeMag = Math.abs(state.edgeAngle);
+        const slideBoost = state.isSliding ? 2.6 : 0.0;
+        const boost = state.boostIntensity || 0;
+        const spawnRate =
+          (edgeMag * 185 + slideBoost * 95 + 48) *
+          Math.min(state.speedKmh / 50, 1.8) *
+          (1 + boost * 1.2);
+        const count = Math.floor(spawnRate * dt) + (Math.random() < (spawnRate * dt) % 1 ? 1 : 0);
+
+        const sprayDir = state.edgeAngle >= 0 ? -1 : 1; // Snow sprays opposite turn lean
+        const velMult = 1 + boost * 0.45;
+        const sizeMult = 1 + boost * 0.30;
+        for (let i = 0; i < count; i++) {
+          const tailSide = (Math.random() < 0.5 ? -1 : 1) * 0.22;
+          const sx = state.x - fwdX * 0.78 + rightX * tailSide;
+          const sz = state.z - fwdZ * 0.78 + rightZ * tailSide;
+          const sy = state.y + 0.16;
+          const lateralVel =
+            (sprayDir * (2.8 + edgeMag * 7.2 + slideBoost * 3.0) * (0.6 + Math.random() * 0.75) +
+              (Math.random() - 0.5) * 1.6) * velMult;
+          const upVel = (2.2 + Math.random() * (4.2 + edgeMag * 4.5 + slideBoost * 2.2)) * velMult;
+          const backVel = -state.speed * (0.07 + Math.random() * 0.14) * velMult;
+
+          this._spawnPowder(
+            sx, sy, sz,
+            rightX * lateralVel + fwdX * backVel + (Math.random() - 0.5) * 1.6,
+            upVel,
+            rightZ * lateralVel + fwdZ * backVel + (Math.random() - 0.5) * 1.6,
+            (1.35 + Math.random() * (1.85 + edgeMag * 0.8 + slideBoost * 0.6)) * sizeMult,
+            0.55 + Math.random() * 0.62
+          );
+        }
+      }
+    }
+
+    // Update live powder particles
+    const drag = Math.exp(-2.6 * dt);
+    for (let i = 0; i < POWDER_COUNT; i++) {
+      if (this.pLife[i] <= 0) continue;
+      this.pLife[i] -= dt;
+      if (this.pLife[i] <= 0) {
+        this.pAlpha[i] = 0;
+        continue;
+      }
+      const i3 = i * 3;
+      this.pVel[i3] *= drag;
+      this.pVel[i3 + 2] *= drag;
+      this.pVel[i3 + 1] -= 5.2 * dt;
+      this.pPos[i3] += this.pVel[i3] * dt;
+      this.pPos[i3 + 1] += this.pVel[i3 + 1] * dt;
+      this.pPos[i3 + 2] += this.pVel[i3 + 2] * dt;
+      const t = this.pLife[i] / this.pMaxLife[i];
+      this.pAlpha[i] = t * t * 0.76;
+      this.pSize[i] += dt * 2.15;
+    }
+    this.powderGeo.attributes.position.needsUpdate = true;
+    this.powderGeo.attributes.aAlpha.needsUpdate = true;
+    this.powderGeo.attributes.aSize.needsUpdate = true;
+
+    // 3. Spindrift blowing across alpine ridges around camera
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
+    const spanX = 92;
+    const spanY = 30;
+    const spanZ = 92;
+
+    for (let i = 0; i < this._driftCount; i++) {
+      const i3 = i * 3;
+      const sp = this.dSpeed[i];
+      this.dPos[i3] += this._driftWindX * sp * dt;
+      this.dPos[i3 + 1] += (-this._driftFall + Math.sin(cz * 0.05 + i) * 0.6) * sp * dt;
+      this.dPos[i3 + 2] += 2.2 * sp * dt;
+
+      // Wrap around camera volume
+      while (this.dPos[i3] < cx - spanX * 0.5) this.dPos[i3] += spanX;
+      while (this.dPos[i3] > cx + spanX * 0.5) this.dPos[i3] -= spanX;
+      while (this.dPos[i3 + 1] < cy - spanY * 0.35) this.dPos[i3 + 1] += spanY;
+      while (this.dPos[i3 + 1] > cy + spanY * 0.65) this.dPos[i3 + 1] -= spanY;
+      while (this.dPos[i3 + 2] < cz - spanZ * 0.72) this.dPos[i3 + 2] += spanZ;
+      while (this.dPos[i3 + 2] > cz + spanZ * 0.28) this.dPos[i3 + 2] -= spanZ;
+    }
+    this.driftGeo.attributes.position.needsUpdate = true;
+  }
+}

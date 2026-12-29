@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>WHITE LINE — Backcountry Alpine Ski</title>
+  <meta name="description" content="Pure procedural 3D backcountry alpine ski descent with 4 dynamic weather presets and optional grizzly bear chase." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310203d'/%3E%3Cpath d='M5 25L14 9l5 8 4-5 4 13z' fill='%23f4f8ff'/%3E%3Cpath d='M14 9l3.5 6-2 1.2L14 14l-2 2-1.2-1z' fill='%23d94e28'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- FPV Goggle Vignette & Frost Rim (Procedural CSS/SVG) -->
+    <div id="goggle-overlay" aria-hidden="true">
+      <svg class="frost-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <defs>
+          <filter id="wl-frost-noise" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.68" numOctaves="3" seed="17" result="noise" />
+            <feColorMatrix type="matrix" values="
+              0 0 0 0 0.86
+              0 0 0 0 0.94
+              0 0 0 0 1.00
+              0 0 0 0.85 -0.32" in="noise" result="frost" />
+          </filter>
+          <radialGradient id="wl-frost-mask" cx="50%" cy="50%" r="54%">
+            <stop offset="68%" stop-color="black" stop-opacity="0" />
+            <stop offset="88%" stop-color="white" stop-opacity="0.45" />
+            <stop offset="100%" stop-color="white" stop-opacity="0.95" />
+          </radialGradient>
+          <mask id="wl-goggle-mask">
+            <rect width="100" height="100" fill="url(#wl-frost-mask)" />
+          </mask>
+        </defs>
+        <rect width="100" height="100" filter="url(#wl-frost-noise)" mask="url(#wl-goggle-mask)" />
+      </svg>
+      <div class="goggle-rim"></div>
+      <div class="goggle-glint"></div>
+    </div>
+
+    <!-- Near-Miss Chromatic / Adrenaline Edge Pulse -->
+    <div id="nearmiss-overlay" aria-hidden="true"></div>
+
+    <!-- Radial Speed Lines Canvas (boost / ultra-high speed) -->
+    <canvas id="speedlines-canvas" aria-hidden="true"></canvas>
+
+    <!-- Bear Danger Pulsing Crimson Vignette (intensifies inside 15m) -->
+    <div id="bear-danger-overlay" aria-hidden="true"></div>
+
+    <!-- Title Screen: Frameless floating logo + preset badge + PLAY + BEAR CHASE toggle -->
+    <section id="title-screen" aria-label="Title screen">
+      <div class="title-center">
+        <div id="title-preset" class="preset-badge">GOLDEN POWDER</div>
+        <h1 class="title-logo">WHITE LINE</h1>
+        <button id="play-btn" type="button">PLAY</button>
+        <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+      </div>
+      <div class="title-hint">A/D CARVE &middot; W TUCK &middot; S SLIDE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; R RESET &middot; P PAUSE</div>
+    </section>
+
+    <!-- Minimalist Translucent Dark Capsule HUD -->
+    <section id="hud" aria-label="Game HUD">
+      <div class="hud-top-left">
+        <div class="hud-metric">
+          <span id="hud-dist" class="hud-value hud-dist-value">0</span>
+          <span class="hud-unit">M</span>
+        </div>
+        <div class="hud-sub">
+          <span class="hud-label">PB</span>
+          <span id="hud-pb">0M &middot; 0KM/H</span>
+        </div>
+        <div id="hud-score-wrap" class="hud-sub hud-score-wrap">
+          <span class="hud-label">PTS</span>
+          <span id="hud-score">0</span>
+        </div>
+        <div id="hud-preset" class="hud-preset-label">GOLDEN POWDER</div>
+      </div>
+
+      <!-- Top-Center Rearview Mirror Frame + Bear Pursuit Distance Capsule -->
+      <div class="hud-top-center-stack">
+        <div id="rearview-frame" class="rearview-frame" aria-hidden="true">
+          <span class="rearview-tag">REAR</span>
+        </div>
+        <div id="hud-bear-wrap" class="hud-top-center" aria-live="polite">
+          <span class="hud-bear-label">BEAR</span>
+          <span id="hud-bear" class="hud-bear-value">22</span>
+          <span class="hud-bear-unit">M</span>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <button id="hud-cam-btn" class="hud-cam-label" type="button" aria-label="Switch camera">
+          <span id="hud-cam">CHASE</span>
+        </button>
+        <button id="hud-pause-btn" class="hud-mute-label" type="button" aria-label="Pause game">
+          <span>II</span>
+        </button>
+        <button id="hud-mute-btn" class="hud-mute-label" type="button" aria-label="Toggle sound">
+          <span id="hud-mute">SFX</span>
+        </button>
+      </div>
+
+      <div id="hud-trick" class="hud-trick" aria-live="polite"></div>
+      <div class="hud-center-callout" id="hud-callout" aria-live="polite"></div>
+
+      <div class="hud-bottom-left">
+        <div class="hud-combo" id="hud-combo-wrap">
+          <span id="hud-combo" class="hud-combo-value">x1</span>
+          <div class="hud-combo-bar"><div id="hud-combo-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="hud-metric hud-speed-metric">
+          <span id="hud-speed" class="hud-value hud-speed-value">0</span>
+          <span class="hud-unit">KM/H</span>
+        </div>
+        <div class="hud-boost-wrap" id="hud-boost-wrap">
+          <span class="hud-boost-label">BOOST</span>
+          <div class="hud-boost-bar"><div id="hud-boost-fill"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay (ESC / P / II button) -->
+    <section id="pause-screen" aria-label="Pause menu">
+      <div class="crash-content">
+        <div class="pause-title">PAUSED</div>
+        <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+        <div class="pause-actions">
+          <button id="resume-btn" class="crash-cta" type="button">RESUME</button>
+          <button id="pause-restart-btn" class="crash-cta crash-cta-dim" type="button">RESTART (R)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Crash Overlay: Frameless minimalist readout + Bear Catch Title + Bear Toggle -->
+    <section id="crash-screen" aria-label="Run summary">
+      <div class="crash-content">
+        <div id="crash-reason" class="crash-reason"></div>
+        <div id="crash-new-pb" class="crash-new-pb">NEW PB</div>
+        <div class="crash-primary">
+          <span id="crash-dist">0</span><span class="crash-unit">M</span>
+        </div>
+        <div class="crash-stats">
+          <span>TOP <strong id="crash-speed">0</strong> KM/H</span>
+          <span class="crash-sep">&middot;</span>
+          <span>MAX <strong id="crash-combo">x1</strong></span>
+        </div>
+        <button id="crash-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+        <button id="retry-btn" class="crash-cta" type="button">R / TAP TO DROP AGAIN</button>
+      </div>
+    </section>
+
+    <!-- Mobile Touch Controls -->
+    <div id="mobile-controls" aria-label="Touch controls">
+      <div id="touch-left" class="touch-zone touch-left" aria-label="Carve left"></div>
+      <div id="touch-right" class="touch-zone touch-right" aria-label="Carve right"></div>
+      <div class="mobile-buttons-left">
+        <button id="btn-slide" class="mobile-btn" type="button">SLIDE</button>
+        <button id="btn-tuck" class="mobile-btn" type="button">TUCK</button>
+      </div>
+      <div class="mobile-buttons-right">
+        <button id="btn-cam" class="mobile-btn mobile-btn-sm" type="button">CAM</button>
+        <button id="btn-jump" class="mobile-btn mobile-btn-primary" type="button">JUMP</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,867 @@
+import * as THREE from 'three';
+
+/**
+ * Calibrated Golden-Hour Alpine palette — low grazing sun for crisp long shadows
+ * without blowing out top-right sky or sunlit snow to pure white.
+ */
+export const SUN_DIR = new THREE.Vector3(0.46, 0.18, -0.87).normalize();
+export const SUN_COLOR = new THREE.Color('#F5A45B');
+export const SUN_CORE_COLOR = new THREE.Color('#FFF0CC');
+export const SHADOW_BLUE = new THREE.Color('#6F92BA');
+export const SKY_ZENITH = new THREE.Color('#2458A2');
+export const SKY_MID = new THREE.Color('#5E98D4');
+export const SKY_ROSE = new THREE.Color('#EEB782');
+export const FOG_COLOR = new THREE.Color('#E2C6B0');
+export const FOG_DENSITY = 0.0014;
+
+/**
+ * 4 Random Environment & Course Presets — dynamically switch lighting, sky dome,
+ * fog, snow/spray hues, corridor width, tree/boulder/kicker density, and speed tune.
+ */
+export const ENV_PRESETS = [
+  {
+    id: 'GOLDEN_POWDER',
+    name: 'GOLDEN POWDER',
+    sunDir: [0.46, 0.18, -0.87],
+    sunColor: '#F5A45B',
+    sunIntensity: 2.55,
+    sunCore: '#FFF0CC',
+    hemiSky: '#7CB4EC',
+    hemiGround: '#B8CDE0',
+    hemiIntensity: 1.18,
+    fillColor: '#7CB4EC',
+    fillIntensity: 0.35,
+    skyZenith: '#2458A2',
+    skyMid: '#5E98D4',
+    skyRose: '#EEB782',
+    fogColor: '#E2C6B0',
+    fogDensity: 0.0014,
+    shadowBlue: '#6F92BA',
+    exposure: 0.96,
+    snowLit: '#E3EBF5',
+    snowCool: '#9EBAD9',
+    mistTop: '#F5D2B0',
+    mistBottom: '#C4D6EA',
+    sprayRim: '#FFE0B8',
+    sprayCore: '#E4EFFA',
+    corridorScale: 1.12,
+    treeDensity: 1.0,
+    boulderDensity: 1.0,
+    kickerSpacing: 175,
+    kickerHeight: 2.85,
+    spindriftCount: 550,
+    spindriftFall: 1.4,
+    spindriftWindX: -9.5,
+    spindriftSizeScale: 1.0,
+    gravityScale: 1.0,
+    dragScale: 1.0,
+    maxSpeedScale: 1.0,
+    startSpeed: 11.0,
+    bearSpeedBonus: 0
+  },
+  {
+    id: 'BLIZZARD_GLADE',
+    name: 'BLIZZARD GLADE',
+    sunDir: [0.25, 0.34, -0.90],
+    sunColor: '#B8CDE2',
+    sunIntensity: 1.45,
+    sunCore: '#DCE9F7',
+    hemiSky: '#8EA6BD',
+    hemiGround: '#6B8299',
+    hemiIntensity: 1.35,
+    fillColor: '#7E9BB8',
+    fillIntensity: 0.48,
+    skyZenith: '#3A4E66',
+    skyMid: '#647A92',
+    skyRose: '#8FA4B8',
+    fogColor: '#9EB1C4',
+    fogDensity: 0.0038,
+    shadowBlue: '#566F8A',
+    exposure: 0.94,
+    snowLit: '#D8E3EE',
+    snowCool: '#8AA2BA',
+    mistTop: '#C4D4E4',
+    mistBottom: '#8BA0B8',
+    sprayRim: '#DCE8F5',
+    sprayCore: '#C5D8EC',
+    corridorScale: 0.78,
+    treeDensity: 1.45,
+    boulderDensity: 0.9,
+    kickerSpacing: 185,
+    kickerHeight: 2.5,
+    spindriftCount: 1600,
+    spindriftFall: 6.4,
+    spindriftWindX: -16.0,
+    spindriftSizeScale: 1.35,
+    gravityScale: 0.98,
+    dragScale: 1.04,
+    maxSpeedScale: 0.96,
+    startSpeed: 10.5,
+    bearSpeedBonus: -1.0
+  },
+  {
+    id: 'SUNRISE_DROP',
+    name: 'SUNRISE DROP',
+    sunDir: [-0.42, 0.15, -0.89],
+    sunColor: '#FF6B52',
+    sunIntensity: 2.65,
+    sunCore: '#FFD7BA',
+    hemiSky: '#4DA3F0',
+    hemiGround: '#C4D2E6',
+    hemiIntensity: 1.22,
+    fillColor: '#62A9F2',
+    fillIntensity: 0.40,
+    skyZenith: '#144896',
+    skyMid: '#3A82D4',
+    skyRose: '#F27A66',
+    fogColor: '#E6B2A4',
+    fogDensity: 0.0012,
+    shadowBlue: '#5D84C0',
+    exposure: 0.97,
+    snowLit: '#F0E8EC',
+    snowCool: '#9AB6DC',
+    mistTop: '#FFC2B0',
+    mistBottom: '#B8CCE8',
+    sprayRim: '#FFBBA8',
+    sprayCore: '#ECEEF8',
+    corridorScale: 1.0,
+    treeDensity: 0.95,
+    boulderDensity: 1.85,
+    kickerSpacing: 112,
+    kickerHeight: 3.6,
+    spindriftCount: 480,
+    spindriftFall: 1.2,
+    spindriftWindX: -8.0,
+    spindriftSizeScale: 0.95,
+    gravityScale: 1.02,
+    dragScale: 0.98,
+    maxSpeedScale: 1.04,
+    startSpeed: 11.5,
+    bearSpeedBonus: 0.5
+  },
+  {
+    id: 'TWILIGHT_RUSH',
+    name: 'TWILIGHT RUSH',
+    sunDir: [0.52, 0.12, -0.84],
+    sunColor: '#E87C9C',
+    sunIntensity: 2.10,
+    sunCore: '#FFCEDE',
+    hemiSky: '#5B62B8',
+    hemiGround: '#7A86B5',
+    hemiIntensity: 1.28,
+    fillColor: '#7D88D6',
+    fillIntensity: 0.45,
+    skyZenith: '#161642',
+    skyMid: '#3D3478',
+    skyRose: '#B55C8C',
+    fogColor: '#8B6D9A',
+    fogDensity: 0.00165,
+    shadowBlue: '#565FA6',
+    exposure: 1.04,
+    snowLit: '#E4DEEE',
+    snowCool: '#7E86BD',
+    mistTop: '#D498B8',
+    mistBottom: '#787EB5',
+    sprayRim: '#F2B4D2',
+    sprayCore: '#D2D6F4',
+    corridorScale: 1.04,
+    treeDensity: 1.1,
+    boulderDensity: 1.15,
+    kickerSpacing: 155,
+    kickerHeight: 3.1,
+    spindriftCount: 720,
+    spindriftFall: 2.0,
+    spindriftWindX: -12.0,
+    spindriftSizeScale: 1.05,
+    gravityScale: 1.22,
+    dragScale: 0.80,
+    maxSpeedScale: 1.18,
+    startSpeed: 15.0,
+    bearSpeedBonus: 4.5
+  }
+];
+
+export function pickRandomPreset(excludeId = null) {
+  const pool = excludeId ? ENV_PRESETS.filter((p) => p.id !== excludeId) : ENV_PRESETS;
+  return pool[Math.floor(Math.random() * pool.length)] || ENV_PRESETS[0];
+}
+
+function _makeCanvas(size) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  return canvas;
+}
+
+function _configureTex(canvas, repeatX, repeatY, isColor = false) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural 256x256 ripstop alpine jacket weave bump & roughness maps (zero external files).
+ */
+export function createFabricTextures() {
+  const size = 256;
+  const bumpCanvas = _makeCanvas(size);
+  const roughCanvas = _makeCanvas(size);
+  if (!bumpCanvas || !roughCanvas) return { bumpMap: null, roughnessMap: null };
+
+  const bCtx = bumpCanvas.getContext('2d');
+  const rCtx = roughCanvas.getContext('2d');
+  const bImg = bCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const warp = Math.sin(x * 1.57) * 0.5 + 0.5;
+      const weft = Math.sin(y * 1.57) * 0.5 + 0.5;
+      const rip = (x % 16 === 0 || y % 16 === 0) ? 0.25 : 0.0;
+      const micro = (((x * 37 + y * 91) ^ (x * y)) & 15) / 15 * 0.14;
+      const h = Math.max(0, Math.min(1, 0.35 + warp * 0.2 + weft * 0.2 + rip + micro));
+      const r = Math.max(0, Math.min(1, 0.68 + (1 - h) * 0.22));
+      const bv = Math.round(h * 255);
+      const rv = Math.round(r * 255);
+      bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  return {
+    bumpMap: _configureTex(bumpCanvas, 6, 6),
+    roughnessMap: _configureTex(roughCanvas, 6, 6)
+  };
+}
+
+/**
+ * Procedural 512x512 fine wind-rippled snow grain bump & roughness maps.
+ */
+export function createSnowSurfaceTextures() {
+  const size = 512;
+  const bumpCanvas = _makeCanvas(size);
+  const roughCanvas = _makeCanvas(size);
+  if (!bumpCanvas || !roughCanvas) return { bumpMap: null, roughnessMap: null };
+
+  const bCtx = bumpCanvas.getContext('2d');
+  const rCtx = roughCanvas.getContext('2d');
+  const bImg = bCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      // Seamless periodic wind-rippled sastrugi + fine crystalline snow grain
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const ripple1 = Math.sin(u * 4 + Math.sin(v * 2) * 1.4) * 0.5 + 0.5;
+      const ripple2 = Math.sin(u * 11 - v * 5 + 1.2) * 0.5 + 0.5;
+      const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const grain = hash - Math.floor(hash);
+      const h = Math.max(0, Math.min(1, ripple1 * 0.42 + ripple2 * 0.24 + grain * 0.34));
+      const r = Math.max(0, Math.min(1, 0.48 + (1 - grain) * 0.28 + ripple1 * 0.12));
+      const bv = Math.round(h * 255);
+      const rv = Math.round(r * 255);
+      bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  return {
+    bumpMap: _configureTex(bumpCanvas, 14, 6),
+    roughnessMap: _configureTex(roughCanvas, 14, 6)
+  };
+}
+
+/**
+ * Procedural 256x256 rough stratified alpine granite bump & roughness maps.
+ */
+export function createRockTextures() {
+  const size = 256;
+  const bumpCanvas = _makeCanvas(size);
+  const roughCanvas = _makeCanvas(size);
+  if (!bumpCanvas || !roughCanvas) return { bumpMap: null, roughnessMap: null };
+
+  const bCtx = bumpCanvas.getContext('2d');
+  const rCtx = roughCanvas.getContext('2d');
+  const bImg = bCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const strata = Math.sin(v * 7 + Math.sin(u * 3) * 1.1) * 0.5 + 0.5;
+      const crack = Math.abs(Math.sin(u * 5 + v * 2));
+      const hash = Math.sin(x * 41.13 + y * 19.77) * 29481.23;
+      const grit = hash - Math.floor(hash);
+      const h = Math.max(0, Math.min(1, strata * 0.45 + crack * 0.25 + grit * 0.30));
+      const r = Math.max(0, Math.min(1, 0.72 + (1 - h) * 0.24));
+      const bv = Math.round(h * 255);
+      const rv = Math.round(r * 255);
+      bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+      rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  return {
+    bumpMap: _configureTex(bumpCanvas, 3, 3),
+    roughnessMap: _configureTex(roughCanvas, 3, 3)
+  };
+}
+
+const GLSL_NOISE_LIB = /* glsl */ `
+float wlHash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float wlNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = wlHash21(i);
+  float b = wlHash21(i + vec2(1.0, 0.0));
+  float c = wlHash21(i + vec2(0.0, 1.0));
+  float d = wlHash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float wlFbm(vec2 p) {
+  float val = 0.0;
+  float amp = 0.5;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
+    val += amp * wlNoise2(p);
+    p = rot * p * 2.04 + vec2(17.1, 31.7);
+    amp *= 0.5;
+  }
+  return val;
+}
+`;
+
+/**
+ * Custom inverted Sky Dome (radius 3600, well inside camera.far 4500)
+ * Balanced golden-hour horizon -> crisp alpine blue zenith without white blowout.
+ */
+export function createSkyDome() {
+  const geo = new THREE.SphereGeometry(3600, 48, 32);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+    uniforms: {
+      uSunDir: { value: SUN_DIR.clone() },
+      uZenith: { value: SKY_ZENITH.clone() },
+      uMid: { value: SKY_MID.clone() },
+      uRose: { value: SKY_ROSE.clone() },
+      uHorizon: { value: FOG_COLOR.clone() },
+      uSunColor: { value: SUN_COLOR.clone() },
+      uSunCore: { value: SUN_CORE_COLOR.clone() },
+      uTime: { value: 0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSunDir;
+      uniform vec3 uZenith;
+      uniform vec3 uMid;
+      uniform vec3 uRose;
+      uniform vec3 uHorizon;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunCore;
+      uniform float uTime;
+      varying vec3 vDir;
+
+      ${GLSL_NOISE_LIB}
+
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, 0.0, 1.0);
+
+        // Rich non-clipping apricot-gold horizon -> alpine blue zenith
+        vec3 col = mix(uHorizon, uRose, smoothstep(0.0, 0.14, h));
+        col = mix(col, uMid, smoothstep(0.11, 0.42, h));
+        col = mix(col, uZenith, smoothstep(0.38, 0.92, h));
+
+        // Tamed golden atmospheric glow around sun azimuth
+        float sunCos = max(dot(d, normalize(uSunDir)), 0.0);
+        float horizonGlow = exp(-h * 4.6);
+        col += uSunColor * horizonGlow * (0.12 + pow(sunCos, 2.2) * 0.30);
+
+        // Soft sunlit cream-gold cirrus clouds
+        if (d.y > 0.03) {
+          vec2 cloudUv = d.xz / (d.y + 0.19) * 1.35;
+          cloudUv += vec2(uTime * 0.0035, -uTime * 0.0012);
+          float c1 = wlFbm(cloudUv * vec2(1.0, 2.0));
+          float c2 = wlFbm(cloudUv * 2.5 + vec2(4.2, 8.7));
+          float cloud = smoothstep(0.49, 0.80, c1 * 0.72 + c2 * 0.28);
+          float cloudFade = smoothstep(0.03, 0.20, d.y) * smoothstep(0.92, 0.28, d.y);
+          vec3 cloudCol = mix(vec3(0.94, 0.80, 0.68), uSunCore, pow(sunCos, 2.6) * 0.72);
+          col = mix(col, cloudCol, cloud * cloudFade * 0.44);
+        }
+
+        // Restrained golden-hour Mie corona & crisp sun disk (zero top-right white clipping)
+        float coronaWide = pow(sunCos, 9.0) * 0.22;
+        float coronaTight = pow(sunCos, 64.0) * 0.48;
+        float sunDisk = smoothstep(0.9989, 0.9995, sunCos);
+        col += uSunColor * (coronaWide + coronaTight);
+        col = mix(col, uSunCore * 1.12, sunDisk);
+
+        if (d.y < 0.0) {
+          col = mix(uHorizon, vec3(0.70, 0.79, 0.88), smoothstep(0.0, -0.45, d.y));
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -100;
+  return mesh;
+}
+
+/**
+ * Custom Alpine Terrain Material (MeshStandardMaterial + CanvasTexture bump/roughness + onBeforeCompile):
+ *  - Rich non-clipping snow (#E3EBF5 lit / #9EBAD9 shaded) with tactile wind-ripple micro-bump
+ *  - Rugged stratified alpine granite rock exposed on steep crags
+ *  - Strictly soft circular snow sparkle highlights (zero square speckles)
+ */
+export function createTerrainMaterial() {
+  const snowTex = createSnowSurfaceTextures();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.68,
+    metalness: 0.02,
+    bumpMap: snowTex.bumpMap || undefined,
+    bumpScale: 0.14,
+    roughnessMap: snowTex.roughnessMap || undefined
+  });
+
+  const uniforms = {
+    uWlSunDir: { value: SUN_DIR.clone() },
+    uWlSunColor: { value: SUN_COLOR.clone() },
+    uWlShadowBlue: { value: SHADOW_BLUE.clone() },
+    uWlSnowLit: { value: new THREE.Color('#E3EBF5') },
+    uWlSnowCool: { value: new THREE.Color('#9EBAD9') },
+    uWlTime: { value: 0 }
+  };
+
+  mat.userData.uniforms = uniforms;
+  mat.customProgramCacheKey = () => 'whiteline-alpine-terrain-v4';
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWlSunDir = uniforms.uWlSunDir;
+    shader.uniforms.uWlSunColor = uniforms.uWlSunColor;
+    shader.uniforms.uWlShadowBlue = uniforms.uWlShadowBlue;
+    shader.uniforms.uWlSnowLit = uniforms.uWlSnowLit;
+    shader.uniforms.uWlSnowCool = uniforms.uWlSnowCool;
+    shader.uniforms.uWlTime = uniforms.uWlTime;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        varying vec3 vWlWorldPos;
+        varying vec3 vWlWorldNormal;
+        `
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        /* glsl */ `
+        #include <worldpos_vertex>
+        vec4 wlWp = modelMatrix * vec4(transformed, 1.0);
+        vWlWorldPos = wlWp.xyz;
+        vWlWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform vec3 uWlSunDir;
+        uniform vec3 uWlSunColor;
+        uniform vec3 uWlShadowBlue;
+        uniform vec3 uWlSnowLit;
+        uniform vec3 uWlSnowCool;
+        uniform float uWlTime;
+        varying vec3 vWlWorldPos;
+        varying vec3 vWlWorldNormal;
+        ${GLSL_NOISE_LIB}
+        `
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `
+        #include <color_fragment>
+        vec3 wlN = normalize(vWlWorldNormal);
+        vec2 wlXZ = vWlWorldPos.xz;
+
+        float wlMacro = wlFbm(wlXZ * 0.022);
+        float wlDetail = wlFbm(wlXZ * 0.14 + vec2(3.7, 9.2));
+        float wlSastrugi = wlNoise2(vec2(wlXZ.x * 0.30 + wlXZ.y * 0.08, wlXZ.y * 0.10));
+        float wlSastrugiFine = wlNoise2(vec2(wlXZ.x * 0.85 + wlXZ.y * 0.16, wlXZ.y * 0.22));
+
+        // Slope mask: steep FBM crags reveal dark alpine granite; gentle/mid slopes hold sculpted powder snow
+        float wlSlope = wlN.y + (wlMacro - 0.5) * 0.16 + (wlDetail - 0.5) * 0.08;
+        float wlSnowMask = smoothstep(0.60, 0.77, wlSlope);
+
+        // Rugged stratified alpine granite
+        float wlStrata = wlNoise2(vec2(vWlWorldPos.y * 0.45 + wlMacro * 3.1, (wlXZ.x + wlXZ.y) * 0.065));
+        float wlCrack = wlFbm(wlXZ * 0.32 + vec2(vWlWorldPos.y * 0.25, 1.4));
+        vec3 wlRockDark = vec3(0.16, 0.185, 0.228);
+        vec3 wlRockMid = vec3(0.325, 0.360, 0.415);
+        vec3 wlRock = mix(wlRockDark, wlRockMid, wlStrata * 0.65 + wlCrack * 0.35);
+        float wlLedge = smoothstep(0.48, 0.61, wlN.y + wlDetail * 0.12);
+        wlRock = mix(wlRock, uWlSnowLit * 0.88, wlLedge * 0.46);
+
+        // Preset-driven snow lit/cool palette
+        float wlSunFacing = clamp(dot(wlN, uWlSunDir), 0.0, 1.0);
+        float wlSastrugiShade = mix(0.88, 1.03, wlSastrugi * 0.65 + wlSastrugiFine * 0.35);
+        vec3 wlSnow = mix(uWlSnowCool, uWlSnowLit, smoothstep(0.0, 0.68, wlSunFacing + (wlSastrugi - 0.5) * 0.28));
+        wlSnow *= wlSastrugiShade;
+
+        diffuseColor.rgb = mix(wlRock, wlSnow, wlSnowMask);
+        `
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        float wlRoughSlope = normalize(vWlWorldNormal).y + (wlFbm(vWlWorldPos.xz * 0.022) - 0.5) * 0.14;
+        float wlRoughSnow = smoothstep(0.60, 0.77, wlRoughSlope);
+        roughnessFactor = mix(0.92, clamp(roughnessFactor * 0.88, 0.48, 0.78), wlRoughSnow);
+        `
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `
+        #include <emissivemap_fragment>
+        vec3 wlEN = normalize(vWlWorldNormal);
+        vec3 wlViewDir = normalize(cameraPosition - vWlWorldPos);
+        float wlEBaseSlope = wlEN.y + (wlFbm(vWlWorldPos.xz * 0.022) - 0.5) * 0.15;
+        float wlESnowMask = smoothstep(0.58, 0.76, wlEBaseSlope);
+        float wlESun = max(dot(wlEN, uWlSunDir), 0.0);
+
+        // Restrained cool glacier-blue shadow fill so cast shadows stay crisp & dark-blue-grey
+        float wlBackFace = 1.0 - smoothstep(-0.15, 0.45, dot(wlEN, uWlSunDir));
+        totalEmissiveRadiance += uWlShadowBlue * wlBackFace * wlESnowMask * 0.08;
+
+        // Subtle warm golden-hour rim sheen (preventing white blowout)
+        float wlFresnel = pow(1.0 - max(dot(wlEN, wlViewDir), 0.0), 3.0);
+        float wlBackSun = pow(max(dot(-wlViewDir, uWlSunDir), 0.0), 2.5);
+        totalEmissiveRadiance += uWlSunColor * wlFresnel * (0.16 + wlBackSun * 0.48) * wlESnowMask * 0.14;
+
+        // Strictly circular soft snow micro-sparkle highlights
+        float wlDist = length(cameraPosition - vWlWorldPos);
+        float wlSparkFade = 1.0 - smoothstep(12.0, 90.0, wlDist);
+        if (wlSparkFade > 0.01 && wlESnowMask > 0.35) {
+          vec2 wlScaled = vWlWorldPos.xz * 16.0;
+          vec2 wlCell = floor(wlScaled);
+          float wlH1 = wlHash21(wlCell);
+          float wlH2 = wlHash21(wlCell + vec2(37.2, 11.9));
+          vec2 wlJitter = vec2(wlH1 - 0.5, wlH2 - 0.5) * 0.42;
+          vec2 wlLocal = fract(wlScaled) - 0.5 - wlJitter;
+          float wlDotShape = smoothstep(0.22, 0.0, length(wlLocal));
+          vec3 wlMicroN = normalize(wlEN + vec3((wlH1 - 0.5) * 0.60, 0.0, (wlH2 - 0.5) * 0.60));
+          vec3 wlHalf = normalize(uWlSunDir + wlViewDir);
+          float wlSpec = pow(max(dot(wlMicroN, wlHalf), 0.0), 96.0);
+          float wlSpark = smoothstep(0.58, 0.96, wlSpec) * step(0.70, wlH1) * wlDotShape;
+          totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * wlSpark * wlSparkFade * wlESnowMask * (0.36 + wlESun * 0.72);
+        }
+        `
+      );
+  };
+
+  return mat;
+}
+
+/**
+ * Instanced snow-laden pine material with subtle organic wind sway & soft snow rim.
+ */
+export function createPineMaterial() {
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.82,
+    metalness: 0.02
+  });
+
+  const uniforms = {
+    uWlTime: { value: 0 },
+    uWlSunColor: { value: SUN_COLOR.clone() }
+  };
+
+  mat.userData.uniforms = uniforms;
+  mat.customProgramCacheKey = () => 'whiteline-pine-sway-v1';
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWlTime = uniforms.uWlTime;
+    shader.uniforms.uWlSunColor = uniforms.uWlSunColor;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform float uWlTime;
+        varying float vWlPineUp;
+        `
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        vWlPineUp = clamp(normal.y, 0.0, 1.0);
+        float wlHeightW = pow(clamp((position.y - 1.2) / 9.0, 0.0, 1.0), 1.5);
+        #ifdef USE_INSTANCING
+          float wlPhase = instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.17;
+        #else
+          float wlPhase = 0.0;
+        #endif
+        float wlSway = sin(uWlTime * 1.45 + wlPhase) * 0.18 + sin(uWlTime * 2.7 + wlPhase * 1.7) * 0.06;
+        transformed.x += wlSway * wlHeightW;
+        transformed.z += cos(uWlTime * 1.15 + wlPhase) * 0.09 * wlHeightW;
+        `
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform vec3 uWlSunColor;
+        varying float vWlPineUp;
+        `
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `
+        #include <emissivemap_fragment>
+        float wlSnowRim = smoothstep(0.38, 0.88, vWlPineUp);
+        totalEmissiveRadiance += vec3(0.80, 0.88, 0.96) * wlSnowRim * 0.09;
+        `
+      );
+  };
+
+  return mat;
+}
+
+/**
+ * Warm glowing golden valley mist bands drifting between pine ridges.
+ */
+export function createMistMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uTopColor: { value: new THREE.Color('#F5D2B0') },
+      uBottomColor: { value: new THREE.Color('#C4D6EA') },
+      uFogColor: { value: FOG_COLOR.clone() }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vDist;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vDist = -mvPos.z;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uTopColor;
+      uniform vec3 uBottomColor;
+      uniform vec3 uFogColor;
+      varying vec2 vUv;
+      varying float vDist;
+      ${GLSL_NOISE_LIB}
+      void main() {
+        vec2 p = vUv - 0.5;
+        float radial = smoothstep(0.50, 0.14, length(p * vec2(1.0, 1.35)));
+        float n = wlFbm(vUv * vec2(3.6, 2.0) + vec2(uTime * 0.028, 0.0));
+        float alpha = radial * smoothstep(0.30, 0.78, n) * 0.28;
+        alpha *= smoothstep(18.0, 95.0, vDist);
+        if (alpha < 0.005) discard;
+        vec3 col = mix(uBottomColor, uTopColor, smoothstep(0.18, 0.85, vUv.y));
+        float fogAmt = 1.0 - exp(-pow(vDist * 0.0010, 2.0));
+        col = mix(col, uFogColor, clamp(fogAmt * 0.55, 0.0, 0.65));
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+  });
+}
+
+/**
+ * Sunlit snow-capped distant alpine mountain ring melting into golden-apricot haze.
+ */
+export function createDistantMountainMaterial() {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    fog: false,
+    uniforms: {
+      uSunDir: { value: SUN_DIR.clone() },
+      uSunColor: { value: SUN_COLOR.clone() },
+      uFogColor: { value: FOG_COLOR.clone() },
+      uShadowColor: { value: new THREE.Color('#6C92BF') },
+      uRockColor: { value: new THREE.Color('#3F4D63') },
+      uSnowColor: { value: new THREE.Color('#F5E2CF') }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalW;
+      varying vec3 vWorldPos;
+      varying float vElev;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vElev = position.y;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uFogColor;
+      uniform vec3 uShadowColor;
+      uniform vec3 uRockColor;
+      uniform vec3 uSnowColor;
+      varying vec3 vNormalW;
+      varying vec3 vWorldPos;
+      varying float vElev;
+      void main() {
+        vec3 n = normalize(vNormalW);
+        if (!gl_FrontFacing) n = -n;
+        float ndl = max(dot(n, uSunDir), 0.0);
+        float heightFactor = smoothstep(10.0, 280.0, vElev);
+        float snowCap = smoothstep(0.24, 0.66, abs(n.y) * 0.45 + heightFactor * 0.72);
+        vec3 rockTint = mix(uRockColor, vec3(0.50, 0.56, 0.68), ndl * 0.65);
+        vec3 snowTint = mix(uShadowColor, uSnowColor, smoothstep(0.05, 0.68, ndl));
+        vec3 base = mix(rockTint, snowTint, snowCap);
+        base += uSunColor * pow(ndl, 2.4) * 0.26;
+        float baseHaze = smoothstep(230.0, -70.0, vElev);
+        vec3 col = mix(base, uFogColor, clamp(0.14 + baseHaze * 0.80, 0.0, 0.94));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+}
+
+/**
+ * Backlit golden-hour powder spray & spindrift Points material (zero textures).
+ */
+export function createSnowParticleMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uScale: { value: 390.0 },
+      uSunRim: { value: new THREE.Color('#FFE0B8') },
+      uCoreColor: { value: new THREE.Color('#E4EFFA') }
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      attribute float aAlpha;
+      varying float vAlpha;
+      uniform float uScale;
+      void main() {
+        vAlpha = aAlpha;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(-mvPosition.z, 1.0);
+        gl_PointSize = clamp(aSize * (uScale / dist), 1.5, 112.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vAlpha;
+      uniform vec3 uSunRim;
+      uniform vec3 uCoreColor;
+      void main() {
+        if (vAlpha <= 0.004) discard;
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;
+        if (d > 1.0) discard;
+        float soft = pow(1.0 - d, 1.55);
+        // Backlit golden-amber outer edge + crisp cool snow puff core
+        vec3 col = mix(uSunRim, uCoreColor, smoothstep(0.92, 0.25, d));
+        gl_FragColor = vec4(col, soft * vAlpha);
+      }
+    `
+  });
+}
+
+/**
+ * Muted cool blue-grey compressed snow carving furrow hugging the terrain naturally.
+ */
+export function createCarveTrailMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+    uniforms: {
+      uGrooveColor: { value: new THREE.Color('#7C90A8') },
+      uBermColor: { value: new THREE.Color('#E6EEF5') }
+    },
+    vertexShader: /* glsl */ `
+      attribute float aAlpha;
+      varying vec2 vUv;
+      varying float vAlpha;
+      void main() {
+        vUv = uv;
+        vAlpha = aAlpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uGrooveColor;
+      uniform vec3 uBermColor;
+      varying vec2 vUv;
+      varying float vAlpha;
+      ${GLSL_NOISE_LIB}
+      void main() {
+        if (vAlpha <= 0.01) discard;
+        float edge = abs(vUv.x - 0.5) * 2.0;
+        float tex = 0.86 + 0.28 * wlNoise2(vec2(vUv.x * 6.0, vUv.y * 42.0));
+        float groove = smoothstep(0.95, 0.15, edge);
+        float berm = smoothstep(0.55, 0.82, edge) * smoothstep(1.0, 0.84, edge);
+        vec3 col = mix(uBermColor, uGrooveColor, groove * 0.82 + 0.18);
+        float a = (groove * 0.40 + berm * 0.16) * vAlpha * tex;
+        gl_FragColor = vec4(col, a);
+      }
+    `
+  });
+}
