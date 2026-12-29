@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {
-  ENV_PRESETS,
-  pickRandomPreset,
+  MAPS,
+  ALPINE_BIOMES,
+  GLACIER_RIVER_PRESET,
   createSkyDome
 } from './shader.js';
 import { TerrainSystem } from './terrain.js';
@@ -16,6 +17,24 @@ import { BearChaser } from './bear.js';
 const FIXED_DT = 1 / 60;
 const SHADOW_MAP_SIZE = 2048;
 const SHADOW_SPAN = 42;
+const MAP_STORAGE_KEY = 'whiteline_map_v1';
+
+function loadSavedMap() {
+  try {
+    const val = localStorage.getItem(MAP_STORAGE_KEY);
+    return val === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+  } catch {
+    return 'ALPINE_PEAK';
+  }
+}
+
+function saveMap(mapId) {
+  try {
+    localStorage.setItem(MAP_STORAGE_KEY, mapId);
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+}
 
 function init() {
   const canvas = document.getElementById('game-canvas');
@@ -28,14 +47,14 @@ function init() {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  // Scene & exponential atmospheric fog (dynamically tinted by active preset)
+  // Scene & exponential atmospheric fog (dynamically tinted by active map/biome)
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(ENV_PRESETS[0].fogColor);
-  scene.fog = new THREE.FogExp2(ENV_PRESETS[0].fogColor, ENV_PRESETS[0].fogDensity);
+  scene.background = new THREE.Color(ALPINE_BIOMES[0].fogColor);
+  scene.fog = new THREE.FogExp2(ALPINE_BIOMES[0].fogColor, ALPINE_BIOMES[0].fogDensity);
 
   // Camera (far >= 3000 so distant alpine peaks & sky dome never clip or turn black)
   const camera = new THREE.PerspectiveCamera(
@@ -56,7 +75,7 @@ function init() {
   const skyDome = createSkyDome();
   scene.add(skyDome);
 
-  // Lighting rig updated live by active environment preset
+  // Lighting rig updated live by active environment/biome preset
   const hemiLight = new THREE.HemisphereLight('#7CB4EC', '#B8CDE0', 1.18);
   scene.add(hemiLight);
 
@@ -87,9 +106,13 @@ function init() {
   const effects = new EffectsSystem(scene, terrain);
   const camCtrl = new CameraController(camera, terrain, skier);
 
-  let currentPreset = pickRandomPreset();
+  let selectedMapId = loadSavedMap();
+  let currentPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+  let targetPreset = currentPreset;
   const activeSunDir = new THREE.Vector3(...currentPreset.sunDir).normalize();
-  let appMode = 'TITLE'; // 'TITLE' | 'PLAYING' | 'PAUSED' | 'CRASHED'
+  const _targetSunDir = new THREE.Vector3();
+  const _tmpCol = new THREE.Color();
+  let appMode = 'TITLE'; // 'TITLE' | 'PLAYING' | 'PAUSED' | 'CRASHED' | 'FINISHED'
 
   const bear = new BearChaser(scene, terrain, {
     onCaught: () => {
@@ -102,10 +125,24 @@ function init() {
     onUnlockAudio: () => audio.unlock(),
     onPlay: () => startRun(),
     onRestart: () => restartRun(),
+    onContinueEndless: () => {
+      physics.continueEndless();
+      appMode = 'PLAYING';
+      ui.setAppMode('PLAYING');
+      ui.showCallout('ENDLESS MODE');
+      ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
+    },
+    onSelectMap: (mapId) => {
+      applyMapSelection(mapId);
+    },
     onCyclePreset: () => {
-      const idx = ENV_PRESETS.findIndex((p) => p.id === currentPreset.id);
-      const next = ENV_PRESETS[(idx + 1) % ENV_PRESETS.length];
-      applyEnvironmentPreset(next);
+      if (selectedMapId === 'GLACIER_RIVER') {
+        applyMapSelection('ALPINE_PEAK');
+        return;
+      }
+      const idx = ALPINE_BIOMES.findIndex((p) => p.id === currentPreset.id);
+      const next = ALPINE_BIOMES[(idx + 1) % ALPINE_BIOMES.length];
+      applyEnvironmentPreset(next, false);
     },
     onTogglePause: () => {
       if (appMode === 'PLAYING') {
@@ -159,7 +196,8 @@ function init() {
       audio.playLanding(impact);
       skier.triggerLandingCompression(impact);
       camCtrl.triggerLandingBounce(impact);
-      effects.emitLandingBurst(physics.x, physics.y, physics.z, impact);
+      camCtrl.triggerLandingShake(impact);
+      effects.emitLandingBurst(physics.x, physics.y, physics.z, impact, physics.surface === 'ice');
       bear.onSkierLanding(impact);
       if (airPts > 0) {
         ui.showTrickBanner(`AIR  +${airPts}`, 'air', 750);
@@ -172,7 +210,7 @@ function init() {
     onTrickLand: (outcome, name, pts) => {
       if (outcome === 'STOMP') {
         audio.playTrickStomp();
-        effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading);
+        effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading, physics.surface === 'ice');
         camCtrl.triggerFovPunch(6.5);
         ui.showTrickBanner(`STOMP!  +${pts}`, 'stomp');
       } else {
@@ -186,13 +224,31 @@ function init() {
         camCtrl.triggerFovPunch(5.0);
       }
     },
+    onBiomeChange: (biome) => {
+      targetPreset = biome;
+      currentPreset = biome;
+      physics.applyPreset(biome);
+      effects.applyPreset(biome);
+      ui.setPresetName(biome.name);
+      ui.showCallout(biome.name);
+    },
+    onFinish: (summary) => {
+      audio.playFinish();
+      camCtrl.setMode('CHASE');
+      skier.setViewMode('CHASE');
+      appMode = 'FINISHED';
+      ui.showFinish({
+        ...summary,
+        mapName: MAPS[selectedMapId]?.name || selectedMapId
+      });
+    },
     onCheckpoint: (distMeters, gatePts = 250) => {
       audio.playCheckpoint();
       ui.showCallout(`${distMeters}M GATE  +${gatePts}`);
     },
     onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) => {
       audio.playCrash();
-      effects.emitCrashBurst(physics.x, physics.y, physics.z);
+      effects.emitCrashBurst(physics.x, physics.y, physics.z, physics.surface === 'ice');
       camCtrl.setMode('CHASE');
       skier.setViewMode('CHASE');
       appMode = 'CRASHED';
@@ -200,8 +256,9 @@ function init() {
     }
   });
 
-  function applyEnvironmentPreset(preset) {
+  function applyEnvironmentPreset(preset, snapTerrain = true) {
     currentPreset = preset;
+    targetPreset = preset;
     activeSunDir.set(...preset.sunDir).normalize();
 
     renderer.toneMappingExposure = preset.exposure;
@@ -227,21 +284,105 @@ function init() {
     su.uSunColor.value.set(preset.sunColor);
     su.uSunCore.value.set(preset.sunCore);
 
-    terrain.applyPreset(preset);
+    if (snapTerrain) {
+      terrain.applyPreset(preset);
+    } else {
+      terrain.preset = preset;
+      terrain.updateAtmosphereUniforms(preset);
+    }
     physics.applyPreset(preset);
     effects.applyPreset(preset);
     ui.setPresetName(preset.name);
   }
 
-  // Apply initial random preset on boot
-  applyEnvironmentPreset(currentPreset);
+  function lerpAtmosphereToward(target, dt) {
+    if (!target) return;
+    const t = 1 - Math.exp(-1.4 * dt);
+
+    _targetSunDir.set(...target.sunDir).normalize();
+    activeSunDir.lerp(_targetSunDir, t).normalize();
+
+    renderer.toneMappingExposure += (target.exposure - renderer.toneMappingExposure) * t;
+
+    _tmpCol.set(target.fogColor);
+    scene.background.lerp(_tmpCol, t);
+    scene.fog.color.lerp(_tmpCol, t);
+    scene.fog.density += (target.fogDensity - scene.fog.density) * t;
+
+    _tmpCol.set(target.hemiSky);
+    hemiLight.color.lerp(_tmpCol, t);
+    _tmpCol.set(target.hemiGround);
+    hemiLight.groundColor.lerp(_tmpCol, t);
+    hemiLight.intensity += (target.hemiIntensity - hemiLight.intensity) * t;
+
+    _tmpCol.set(target.sunColor);
+    sunLight.color.lerp(_tmpCol, t);
+    sunLight.intensity += (target.sunIntensity - sunLight.intensity) * t;
+
+    _tmpCol.set(target.fillColor);
+    fillLight.color.lerp(_tmpCol, t);
+    fillLight.intensity += (target.fillIntensity - fillLight.intensity) * t;
+    fillLight.position.set(-activeSunDir.x * 80, 45, -activeSunDir.z * 80);
+
+    const su = skyDome.material.uniforms;
+    su.uSunDir.value.copy(activeSunDir);
+    su.uZenith.value.lerp(_tmpCol.set(target.skyZenith), t);
+    su.uMid.value.lerp(_tmpCol.set(target.skyMid), t);
+    su.uRose.value.lerp(_tmpCol.set(target.skyRose), t);
+    su.uHorizon.value.copy(scene.fog.color);
+    su.uSunColor.value.copy(sunLight.color);
+    su.uSunCore.value.lerp(_tmpCol.set(target.sunCore), t);
+
+    const tu = terrain.terrainMat.userData.uniforms;
+    tu.uWlSunDir.value.copy(activeSunDir);
+    tu.uWlSunColor.value.copy(sunLight.color);
+    tu.uWlShadowBlue.value.lerp(_tmpCol.set(target.shadowBlue), t);
+    tu.uWlSnowLit.value.lerp(_tmpCol.set(target.snowLit), t);
+    tu.uWlSnowCool.value.lerp(_tmpCol.set(target.snowCool), t);
+
+    const mu = terrain.mistMat.uniforms;
+    mu.uTopColor.value.lerp(_tmpCol.set(target.mistTop), t);
+    mu.uBottomColor.value.lerp(_tmpCol.set(target.mistBottom), t);
+    mu.uFogColor.value.copy(scene.fog.color);
+
+    const du = terrain.distantMat.uniforms;
+    du.uSunDir.value.copy(activeSunDir);
+    du.uSunColor.value.copy(sunLight.color);
+    du.uFogColor.value.copy(scene.fog.color);
+    du.uShadowColor.value.copy(tu.uWlShadowBlue.value);
+    du.uSnowColor.value.copy(tu.uWlSnowLit.value);
+  }
+
+  function applyMapSelection(mapId) {
+    selectedMapId = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+    saveMap(selectedMapId);
+    const meta = MAPS[selectedMapId];
+    terrain.setMap(selectedMapId);
+    physics.setMap(selectedMapId);
+    skier.setEquipmentMode(meta.equipment);
+    const initialPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+    applyEnvironmentPreset(initialPreset, true);
+    ui.setSelectedMap(selectedMapId);
+    physics.reset();
+    effects.reset();
+    bear.reset(physics);
+    if (appMode === 'TITLE') {
+      camCtrl.setTitleMode(true);
+    }
+  }
+
+  // Apply saved map & initial atmosphere on boot
+  applyMapSelection(selectedMapId);
   ui.setBearChaseEnabled(bear.enabled);
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
   function startRun() {
-    // Keep the exact preset shown on the title screen when pressing PLAY!
-    applyEnvironmentPreset(currentPreset);
+    const startPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+    terrain.setMap(selectedMapId);
+    physics.setMap(selectedMapId);
+    skier.setEquipmentMode(MAPS[selectedMapId].equipment);
+    applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
     physics.reset();
     physics.logDownhillCheck();
@@ -251,27 +392,13 @@ function init() {
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
     ui.setAppMode('PLAYING');
-    ui.showCallout(currentPreset.name);
+    ui.showCallout(MAPS[selectedMapId].name);
     ui.showRunHint();
     ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
   }
 
   function restartRun() {
-    // 0.1s instant restart with a fresh random environment preset!
-    const nextPreset = pickRandomPreset(currentPreset.id);
-    applyEnvironmentPreset(nextPreset);
-    appMode = 'PLAYING';
-    physics.reset();
-    physics.logDownhillCheck();
-    effects.reset();
-    bear.reset(physics);
-    camCtrl.setMode('CHASE');
-    camCtrl.setTitleMode(false);
-    camCtrl.snapToSkier(physics);
-    ui.setAppMode('PLAYING');
-    ui.showCallout(nextPreset.name);
-    ui.showRunHint();
-    ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
+    startRun();
   }
 
   // Texel-snapped shadow frustum tracking skier/focus to eliminate shadow shimmering
@@ -288,14 +415,12 @@ function init() {
     );
   }
 
-  // Window resize + ResizeObserver handling
   window.addEventListener('resize', syncViewport);
   const appEl = document.getElementById('app');
   if (appEl && typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(syncViewport).observe(appEl);
   }
 
-  // Read-only diagnostics for automated verification
   let fpsSmooth = 60;
   let elapsed = 0;
   let accumulator = 0;
@@ -306,7 +431,13 @@ function init() {
     get() {
       return {
         state: appMode,
+        mapId: selectedMapId,
+        equipmentMode: skier.equipmentMode,
+        surface: physics.surface,
+        biome: physics.biomeName,
         preset: currentPreset.name,
+        finished: physics.finished,
+        endlessMode: physics.endlessMode,
         bearEnabled: bear.enabled,
         bearDistance: Math.round(bear.gap * 10) / 10,
         bearDanger: Number(bear.danger.toFixed(2)),
@@ -336,6 +467,11 @@ function init() {
           x: Math.round(physics.x * 10) / 10,
           y: Math.round(physics.y * 10) / 10,
           z: Math.round(physics.z * 10) / 10
+        },
+        bearPos: {
+          x: Math.round(bear.x * 10) / 10,
+          y: Math.round(bear.y * 10) / 10,
+          z: Math.round(bear.z * 10) / 10
         }
       };
     }
@@ -383,14 +519,20 @@ function init() {
         accumulator -= FIXED_DT;
       }
 
+      if (selectedMapId === 'ALPINE_PEAK') {
+        lerpAtmosphereToward(targetPreset, rawDt);
+      }
+
       terrain.update(physics.x, physics.z, false, elapsed);
       skier.update(physics, scaledDt);
-      bear.update(physics, effects, scaledDt, false, currentPreset);
-      camCtrl.update(physics, rawDt, bear.danger, frameInput.lookBack, bear);
+      bear.update(physics, effects, scaledDt, appMode === 'FINISHED', currentPreset);
+      camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger, frameInput.lookBack, bear);
       effects.update(physics, camera, scaledDt, false);
       updateShadowLight(physics.x, physics.y, physics.z - 12);
-      audio.update(physics, false, bear.danger);
-      ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
+      audio.update(physics, appMode === 'FINISHED', appMode === 'FINISHED' ? 0 : bear.danger);
+      if (appMode === 'PLAYING') {
+        ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
+      }
     }
 
     // 1. Primary full-viewport pass (dither-fade obstructing pine canopies in DRONE / B look-back)

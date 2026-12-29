@@ -237,8 +237,29 @@ export class SkierModel {
       buckle.position.set(0, -0.30, 0);
       knee.add(buckle);
 
+      // Ice Skate Blade assembly (shown automatically on GLACIER RIVER)
+      const skateMat = new THREE.MeshStandardMaterial({
+        color: '#DCEAF5',
+        roughness: 0.14,
+        metalness: 0.92
+      });
+      const bladeGroup = new THREE.Group();
+      bladeGroup.visible = false;
+      const holder = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, 0.30), skiTopWhite);
+      holder.position.set(0, -0.47, -0.05);
+      bladeGroup.add(holder);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.42), skateMat);
+      blade.position.set(0, -0.505, -0.06);
+      blade.castShadow = true;
+      bladeGroup.add(blade);
+      const bladeTip = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), skateMat);
+      bladeTip.scale.set(0.5, 1.0, 2.2);
+      bladeTip.position.set(0, -0.495, -0.27);
+      bladeGroup.add(bladeTip);
+      knee.add(bladeGroup);
+
       this.hips.add(hip);
-      return { hip, knee };
+      return { hip, knee, bladeGroup };
     };
 
     this.leftLeg = makeLeg(-1);
@@ -450,6 +471,8 @@ export class SkierModel {
     });
 
     // Pose animation state
+    this.equipmentMode = 'ski';
+    this._skatePhase = 0;
     this._tuckBlend = 0;
     this._slideBlend = 0;
     this._airBlend = 0;
@@ -471,10 +494,24 @@ export class SkierModel {
     camera.add(this.fpvRig);
   }
 
+  setEquipmentMode(mode) {
+    this.equipmentMode = mode === 'skate' ? 'skate' : 'ski';
+    const isSkate = this.equipmentMode === 'skate';
+    this.skisGroup.visible = !isSkate;
+    this.leftArm.pole.visible = !isSkate;
+    this.rightArm.pole.visible = !isSkate;
+    this.leftLeg.bladeGroup.visible = isSkate;
+    this.rightLeg.bladeGroup.visible = isSkate;
+    this.fpvLeftSki.visible = !isSkate;
+    this.fpvRightSki.visible = !isSkate;
+    this.fpvLeftPole.visible = !isSkate;
+    this.fpvRightPole.visible = !isSkate;
+  }
+
   setViewMode(mode) {
     const isFpv = mode === 'FPV';
     this.group.visible = !isFpv;
-    this.fpvRig.visible = isFpv;
+    this.fpvRig.visible = isFpv && this.equipmentMode === 'ski';
   }
 
   triggerLandingCompression(intensity) {
@@ -570,96 +607,174 @@ export class SkierModel {
     const wantGrab = !state.grounded ? (state.trickGrabBlend || 0) : 0;
     this._grabBlend = damp(this._grabBlend, wantGrab, 14, dt);
 
-    // 1. Dynamic lower-body carving lean, deep knee angulation & crisp ski edge roll
     const absLean = Math.abs(this._lean);
-    const carveRoll = -this._lean * (0.48 + this._slideBlend * 0.18);
-    this.bodyPivot.rotation.z = carveRoll;
-    if (this._grabBlend > 0.001) {
-      this.skisGroup.position.set(0, this._grabBlend * 0.24, 0);
-      this.skisGroup.rotation.set(
-        this._grabBlend * 0.24,
-        this._slideBlend * (this._lean >= 0 ? -0.78 : 0.78),
-        this._grabBlend * 0.16
+    if (this.equipmentMode === 'skate') {
+      // ===== Athletic Ice-Skating Stride, Aero Tuck & Deep Edge Carve =====
+      const strideSpeed = state.grounded && !state.isTucking && !state.isSliding
+        ? Math.min(state.speed / 12, 2.2) * Math.max(0, 1 - absLean * 1.4)
+        : 0;
+      this._skatePhase += dt * (4.6 + Math.min(state.speed * 0.12, 3.8));
+      const stride = Math.sin(this._skatePhase) * strideSpeed * 0.55;
+      const pushLift = Math.max(0, Math.cos(this._skatePhase)) * strideSpeed;
+      const pushLiftR = Math.max(0, -Math.cos(this._skatePhase)) * strideSpeed;
+
+      const skateRoll = -this._lean * (0.58 + this._slideBlend * 0.16);
+      this.bodyPivot.rotation.z = skateRoll;
+      this.bodyPivot.position.x = -Math.sin(this._skatePhase) * strideSpeed * 0.05;
+
+      const crouch =
+        0.26 +
+        this._tuckBlend * 0.22 +
+        this._slideBlend * 0.14 +
+        absLean * 0.16 -
+        this._compress +
+        this._grabBlend * 0.12;
+      this.hips.position.y = 0.84 - crouch;
+
+      const baseKnee =
+        0.98 +
+        this._tuckBlend * 0.45 +
+        this._airBlend * 0.26 +
+        absLean * 0.28 +
+        Math.max(0, -this._compress) * 1.35 +
+        this._grabBlend * 0.88;
+      this.leftLeg.hip.rotation.set(
+        -baseKnee * 0.58 + stride * 0.55,
+        0,
+        -this._lean * 0.26 - pushLift * 0.16
       );
+      this.leftLeg.knee.rotation.x = baseKnee * 1.04 - pushLift * 0.28;
+      this.rightLeg.hip.rotation.set(
+        -baseKnee * 0.58 - stride * 0.55,
+        0,
+        -this._lean * 0.26 + pushLiftR * 0.16
+      );
+      this.rightLeg.knee.rotation.x = baseKnee * 1.04 - pushLiftR * 0.28;
+
+      const torsoX = -(
+        0.74 +
+        this._tuckBlend * 0.38 +
+        this._slideBlend * 0.06 -
+        this._airBlend * 0.24 +
+        this._grabBlend * 0.40
+      );
+      this.torsoPivot.rotation.x = torsoX;
+      this.torsoPivot.rotation.y =
+        this._lean * 0.26 + stride * 0.14 - this._grabBlend * 0.18;
+      this.torsoPivot.rotation.z = this._lean * 0.18;
+      this.headPivot.rotation.x = Math.min(1.08, -torsoX * 0.9);
+      this.headPivot.rotation.y = -this.torsoPivot.rotation.y * 0.4;
+
+      // Sweeping speed-skater arms (tucked behind back on W, low & wide balance on carve)
+      const tuckArms = this._tuckBlend;
+      const lCarveReach = Math.max(0, -this._lean);
+      const rCarveReach = Math.max(0, this._lean);
+
+      const lShX = (0.35 - stride * 0.95) * (1 - tuckArms) + 1.05 * tuckArms + lCarveReach * 0.55 - this._airBlend * 0.2;
+      const lElX = (0.72 + Math.max(0, stride) * 0.28) * (1 - tuckArms) + 1.15 * tuckArms - lCarveReach * 0.35;
+      const lShZ = -(0.32 + rCarveReach * 0.65 + this._airBlend * 0.38 + this._grabBlend * 0.72) * (1 - tuckArms * 0.65);
+
+      const rShX = (0.35 + stride * 0.95) * (1 - tuckArms) + 1.05 * tuckArms + rCarveReach * 0.55 + this._grabBlend * 1.15 - this._airBlend * 0.2;
+      const rElX = (0.72 + Math.max(0, -stride) * 0.28) * (1 - tuckArms) + 1.15 * tuckArms - rCarveReach * 0.35 - this._grabBlend * 0.4;
+      const rShZ = (0.32 + lCarveReach * 0.65 + this._airBlend * 0.38 - this._grabBlend * 0.32) * (1 - tuckArms * 0.65);
+
+      this.leftArm.shoulder.rotation.set(lShX, 0, lShZ);
+      this.leftArm.elbow.rotation.set(lElX, 0, 0);
+      this.rightArm.shoulder.rotation.set(rShX, 0, rShZ);
+      this.rightArm.elbow.rotation.set(rElX, 0, 0);
     } else {
-      this.skisGroup.position.set(0, 0, 0);
-      this.skisGroup.rotation.set(0, this._slideBlend * (this._lean >= 0 ? -0.78 : 0.78), 0);
+      this.bodyPivot.position.x = 0;
+
+      // 1. Dynamic lower-body carving lean, deep knee angulation & crisp ski edge roll
+      const carveRoll = -this._lean * (0.48 + this._slideBlend * 0.18);
+      this.bodyPivot.rotation.z = carveRoll;
+      if (this._grabBlend > 0.001) {
+        this.skisGroup.position.set(0, this._grabBlend * 0.24, 0);
+        this.skisGroup.rotation.set(
+          this._grabBlend * 0.24,
+          this._slideBlend * (this._lean >= 0 ? -0.78 : 0.78),
+          this._grabBlend * 0.16
+        );
+      } else {
+        this.skisGroup.position.set(0, 0, 0);
+        this.skisGroup.rotation.set(0, this._slideBlend * (this._lean >= 0 ? -0.78 : 0.78), 0);
+      }
+      this.leftSki.rotation.set(0, 0, -this._lean * 0.62);
+      this.rightSki.rotation.set(0, 0, -this._lean * 0.62);
+
+      // Deeper athletic crouch (even while cruising; ultra-compact in W tuck & midair grab)
+      const crouch =
+        0.20 +
+        this._tuckBlend * 0.26 +
+        this._slideBlend * 0.10 +
+        absLean * 0.12 -
+        this._compress +
+        this._grabBlend * 0.12;
+      this.hips.position.y = 0.84 - crouch;
+
+      const kneeBend =
+        0.88 +
+        this._tuckBlend * 0.58 +
+        this._airBlend * 0.30 +
+        absLean * 0.22 +
+        Math.max(0, -this._compress) * 1.4 +
+        this._grabBlend * 0.88;
+      this.leftLeg.hip.rotation.set(-kneeBend * 0.58, 0, -this._lean * 0.24);
+      this.leftLeg.knee.rotation.x = kneeBend * 1.05;
+      this.rightLeg.hip.rotation.set(-kneeBend * 0.58, 0, -this._lean * 0.24);
+      this.rightLeg.knee.rotation.x = kneeBend * 1.05;
+
+      // 2. Forward downhill torso + subtle upper-body counter-rotation facing down the fall line
+      const torsoX = -(
+        0.68 +
+        this._tuckBlend * 0.42 +
+        this._slideBlend * 0.05 -
+        this._airBlend * 0.22 +
+        this._grabBlend * 0.42
+      );
+      this.torsoPivot.rotation.x = torsoX;
+      this.torsoPivot.rotation.y =
+        this._lean * 0.30 -
+        this._slideBlend * (this._lean >= 0 ? -0.35 : 0.35) +
+        this._grabBlend * 0.28;
+      this.torsoPivot.rotation.z = this._lean * 0.24 - this._grabBlend * 0.14; // Counter-level shoulders toward horizon
+      this.headPivot.rotation.x = Math.min(1.05, -torsoX * 0.88);
+      this.headPivot.rotation.y = -this.torsoPivot.rotation.y * 0.45;
+
+      // 3. Arms & Poles — ZERO skyward V-poles!
+      // Right-hand rule reminder:
+      //  - Forearm (0,-1,0) bends FORWARD (-Z) with POSITIVE elbow.rotation.x
+      //  - Pole shaft (0,0,+1) tilts BACKWARD-AND-DOWN (-Y, +Z) when cumulative X rotation is POSITIVE (> 0)
+      const plantTap = Math.sin(this._plantPhase) * 0.12;
+      const baseShoulderX = 0.28 + this._tuckBlend * 0.42 - this._airBlend * 0.24;
+      const baseElbowX = 0.85 + this._tuckBlend * 0.35 - this._airBlend * 0.25;
+      const baseSpread = 0.26 - this._tuckBlend * 0.14 + this._airBlend * 0.36 + this._slideBlend * 0.18;
+
+      // Left arm (inside pole plant on left turn, balance arm on right turn, wide style arm on Grab)
+      const lPlant = this._leftPlant * (1 - this._tuckBlend * 0.72);
+      const lBalance = this._rightPlant;
+      const lShoulderX = baseShoulderX + lPlant * (0.62 + plantTap) - lBalance * 0.10 - this._grabBlend * 0.22;
+      const lElbowX = baseElbowX - lPlant * 0.38 - lBalance * 0.20 - this._grabBlend * 0.28;
+      const lShoulderZ = -(baseSpread - lPlant * 0.12 + lBalance * 0.56 + this._grabBlend * 0.82);
+      // Desired cumulative pole pitch: low & tucked back-down (+0.48..+0.58), plunging down (+1.22) on pole plant!
+      const lDesiredPoleWorldX = (0.56 - this._tuckBlend * 0.10) + lPlant * (0.68 + plantTap * 0.4) + lBalance * 0.22 + this._grabBlend * 0.18;
+      const lPoleX = lDesiredPoleWorldX - (torsoX + lShoulderX + lElbowX);
+      this.leftArm.shoulder.rotation.set(lShoulderX, 0, lShoulderZ);
+      this.leftArm.elbow.rotation.set(lElbowX, 0, 0);
+      this.leftArm.pole.rotation.set(lPoleX, 0, 0.08 * (1 - lPlant));
+
+      // Right arm (inside pole plant on right turn, reaches down-forward to grab ski edge during Grab)
+      const rPlant = this._rightPlant * (1 - this._tuckBlend * 0.72);
+      const rBalance = this._leftPlant;
+      const rShoulderX = baseShoulderX + rPlant * (0.62 + plantTap) - rBalance * 0.10 + this._grabBlend * 1.18;
+      const rElbowX = baseElbowX - rPlant * 0.38 - rBalance * 0.20 - this._grabBlend * 0.42;
+      const rShoulderZ = baseSpread - rPlant * 0.12 + rBalance * 0.56 - this._grabBlend * 0.32;
+      const rDesiredPoleWorldX = (0.56 - this._tuckBlend * 0.10) + rPlant * (0.68 + plantTap * 0.4) + rBalance * 0.22 + this._grabBlend * 0.35;
+      const rPoleX = rDesiredPoleWorldX - (torsoX + rShoulderX + rElbowX);
+      this.rightArm.shoulder.rotation.set(rShoulderX, 0, rShoulderZ);
+      this.rightArm.elbow.rotation.set(rElbowX, 0, 0);
+      this.rightArm.pole.rotation.set(rPoleX, 0, -0.08 * (1 - rPlant));
     }
-    this.leftSki.rotation.set(0, 0, -this._lean * 0.62);
-    this.rightSki.rotation.set(0, 0, -this._lean * 0.62);
-
-    // Deeper athletic crouch (even while cruising; ultra-compact in W tuck & midair grab)
-    const crouch =
-      0.20 +
-      this._tuckBlend * 0.26 +
-      this._slideBlend * 0.10 +
-      absLean * 0.12 -
-      this._compress +
-      this._grabBlend * 0.12;
-    this.hips.position.y = 0.84 - crouch;
-
-    const kneeBend =
-      0.88 +
-      this._tuckBlend * 0.58 +
-      this._airBlend * 0.30 +
-      absLean * 0.22 +
-      Math.max(0, -this._compress) * 1.4 +
-      this._grabBlend * 0.88;
-    this.leftLeg.hip.rotation.set(-kneeBend * 0.58, 0, -this._lean * 0.24);
-    this.leftLeg.knee.rotation.x = kneeBend * 1.05;
-    this.rightLeg.hip.rotation.set(-kneeBend * 0.58, 0, -this._lean * 0.24);
-    this.rightLeg.knee.rotation.x = kneeBend * 1.05;
-
-    // 2. Forward downhill torso + subtle upper-body counter-rotation facing down the fall line
-    const torsoX = -(
-      0.68 +
-      this._tuckBlend * 0.42 +
-      this._slideBlend * 0.05 -
-      this._airBlend * 0.22 +
-      this._grabBlend * 0.42
-    );
-    this.torsoPivot.rotation.x = torsoX;
-    this.torsoPivot.rotation.y =
-      this._lean * 0.30 -
-      this._slideBlend * (this._lean >= 0 ? -0.35 : 0.35) +
-      this._grabBlend * 0.28;
-    this.torsoPivot.rotation.z = this._lean * 0.24 - this._grabBlend * 0.14; // Counter-level shoulders toward horizon
-    this.headPivot.rotation.x = Math.min(1.05, -torsoX * 0.88);
-    this.headPivot.rotation.y = -this.torsoPivot.rotation.y * 0.45;
-
-    // 3. Arms & Poles — ZERO skyward V-poles!
-    // Right-hand rule reminder:
-    //  - Forearm (0,-1,0) bends FORWARD (-Z) with POSITIVE elbow.rotation.x
-    //  - Pole shaft (0,0,+1) tilts BACKWARD-AND-DOWN (-Y, +Z) when cumulative X rotation is POSITIVE (> 0)
-    const plantTap = Math.sin(this._plantPhase) * 0.12;
-    const baseShoulderX = 0.28 + this._tuckBlend * 0.42 - this._airBlend * 0.24;
-    const baseElbowX = 0.85 + this._tuckBlend * 0.35 - this._airBlend * 0.25;
-    const baseSpread = 0.26 - this._tuckBlend * 0.14 + this._airBlend * 0.36 + this._slideBlend * 0.18;
-
-    // Left arm (inside pole plant on left turn, balance arm on right turn, wide style arm on Grab)
-    const lPlant = this._leftPlant * (1 - this._tuckBlend * 0.72);
-    const lBalance = this._rightPlant;
-    const lShoulderX = baseShoulderX + lPlant * (0.62 + plantTap) - lBalance * 0.10 - this._grabBlend * 0.22;
-    const lElbowX = baseElbowX - lPlant * 0.38 - lBalance * 0.20 - this._grabBlend * 0.28;
-    const lShoulderZ = -(baseSpread - lPlant * 0.12 + lBalance * 0.56 + this._grabBlend * 0.82);
-    // Desired cumulative pole pitch: low & tucked back-down (+0.48..+0.58), plunging down (+1.22) on pole plant!
-    const lDesiredPoleWorldX = (0.56 - this._tuckBlend * 0.10) + lPlant * (0.68 + plantTap * 0.4) + lBalance * 0.22 + this._grabBlend * 0.18;
-    const lPoleX = lDesiredPoleWorldX - (torsoX + lShoulderX + lElbowX);
-    this.leftArm.shoulder.rotation.set(lShoulderX, 0, lShoulderZ);
-    this.leftArm.elbow.rotation.set(lElbowX, 0, 0);
-    this.leftArm.pole.rotation.set(lPoleX, 0, 0.08 * (1 - lPlant));
-
-    // Right arm (inside pole plant on right turn, reaches down-forward to grab ski edge during Grab)
-    const rPlant = this._rightPlant * (1 - this._tuckBlend * 0.72);
-    const rBalance = this._leftPlant;
-    const rShoulderX = baseShoulderX + rPlant * (0.62 + plantTap) - rBalance * 0.10 + this._grabBlend * 1.18;
-    const rElbowX = baseElbowX - rPlant * 0.38 - rBalance * 0.20 - this._grabBlend * 0.42;
-    const rShoulderZ = baseSpread - rPlant * 0.12 + rBalance * 0.56 - this._grabBlend * 0.32;
-    const rDesiredPoleWorldX = (0.56 - this._tuckBlend * 0.10) + rPlant * (0.68 + plantTap * 0.4) + rBalance * 0.22 + this._grabBlend * 0.35;
-    const rPoleX = rDesiredPoleWorldX - (torsoX + rShoulderX + rElbowX);
-    this.rightArm.shoulder.rotation.set(rShoulderX, 0, rShoulderZ);
-    this.rightArm.elbow.rotation.set(rElbowX, 0, 0);
-    this.rightArm.pole.rotation.set(rPoleX, 0, -0.08 * (1 - rPlant));
 
     // ===== Update FPV Rig (Ski Tips + Gloves/Cuffs/Poles) =====
     if (this.fpvRig.visible) {

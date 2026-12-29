@@ -199,13 +199,14 @@ export class AudioEngine {
     this._windFilter.Q.setTargetAtTime(1.2 + boost * 1.35, now, 0.1);
     this._windGain.gain.setTargetAtTime(Math.min(0.75, windVol), now, 0.08);
 
-    // Snow carving scrape: sharper & louder with edge angle and power slide
+    // Snow carving scrape / crisp metallic ice-blade scrape on frozen river
     if (state.grounded && state.speedKmh > 12) {
       const edge = Math.abs(state.edgeAngle);
       const slide = state.isSliding ? 1.0 : 0.0;
-      const carveFreq = 820 + edge * 1450 + slide * 850 + speedRatio * 550;
-      const carveQ = 0.9 + edge * 1.45 + slide * 0.6;
-      const carveVol = Math.min(0.42, (0.045 + edge * 0.20 + slide * 0.22) * Math.min(state.speedKmh / 55, 1.1));
+      const isIce = state.surface === 'ice';
+      const carveFreq = 820 + edge * 1450 + slide * 850 + speedRatio * 550 + (isIce ? 950 : 0);
+      const carveQ = 0.9 + edge * 1.45 + slide * 0.6 + (isIce ? 1.1 : 0);
+      const carveVol = Math.min(0.42, (0.045 + edge * 0.20 + slide * 0.22) * Math.min(state.speedKmh / 55, 1.1) * (isIce ? 0.95 : 1.0));
       this._carveFilter.frequency.setTargetAtTime(carveFreq, now, 0.05);
       this._carveFilter.Q.setTargetAtTime(carveQ, now, 0.06);
       this._carveGain.gain.setTargetAtTime(carveVol, now, 0.05);
@@ -470,5 +471,25 @@ export class AudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.24);
+  }
+
+  playFinish() {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const chord = [523.25, 659.25, 783.99, 1046.5]; // Warm alpine C-major fanfare
+    chord.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.09;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(idx === chord.length - 1 ? 0.22 : 0.16, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    });
   }
 }

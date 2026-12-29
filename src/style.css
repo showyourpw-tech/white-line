@@ -1286,4 +1286,160 @@ body {
     flex-direction: column;
     gap: 0.65rem;
   }
+
+  .map-selector {
+    flex-direction: column;
+    width: min(260px, 84vw);
+  }
 }
+
+/* ==================== Title Map Selector Cards ==================== */
+.map-selector {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.85rem;
+}
+
+.map-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  min-width: 186px;
+  padding: 0.68rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: rgba(232, 242, 255, 0.82);
+  font-family: var(--wl-font);
+  cursor: pointer;
+  text-shadow: 0 1px 6px rgba(8, 14, 26, 0.7);
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.map-card:hover {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(255, 255, 255, 0.68);
+  transform: translateY(-1px);
+}
+
+.map-card.active {
+  background: rgba(15, 32, 54, 0.66);
+  border-color: rgba(255, 214, 150, 0.92);
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(255, 198, 120, 0.28);
+}
+
+.map-card[data-map="GLACIER_RIVER"].active {
+  border-color: rgba(102, 232, 255, 0.92);
+  box-shadow: 0 0 22px rgba(64, 212, 242, 0.32);
+}
+
+.map-card-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+}
+
+.map-card-sub {
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  opacity: 0.78;
+}
+
+/* ==================== Top-Left 2,000m Goal Progress Bar ==================== */
+.hud-goal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  margin: 0.12rem 0 0.22rem;
+}
+
+.hud-goal-label {
+  font-size: 0.54rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: rgba(220, 242, 255, 0.84);
+  text-shadow: 0 1px 4px rgba(10, 18, 34, 0.72);
+}
+
+.hud-goal-bar {
+  width: 112px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#hud-goal-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4fd1ff, #ffd166, #ff6b35);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+/* ==================== 2,000m Finish Screen ==================== */
+#finish-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(16, 34, 58, 0.24), rgba(8, 16, 30, 0.68));
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  transition: opacity 0.3s ease, visibility 0.3s;
+}
+
+#finish-screen.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.finish-kicker {
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.36em;
+  padding-left: 0.36em;
+  color: #ffd166;
+  text-shadow: 0 2px 16px rgba(255, 196, 80, 0.45), 0 1px 6px rgba(8, 14, 26, 0.8);
+}
+
+.finish-dist {
+  font-size: clamp(3.4rem, 8.6vw, 5.8rem);
+  font-weight: 200;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+}
+
+.finish-map-name {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  color: rgba(186, 238, 255, 0.92);
+}
+
+.finish-endless-cta {
+  border-color: rgba(102, 232, 255, 0.82);
+  color: #d8f8ff;
+}
+
+.finish-endless-cta:hover {
+  background: rgba(64, 212, 242, 0.24);
+  border-color: #ffffff;
+}
+

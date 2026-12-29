@@ -37,6 +37,7 @@ export class SkiPhysics {
     this.callbacks = callbacks;
     this.pb = loadPersonalBest();
     this.preset = ENV_PRESETS[0];
+    this.mapId = 'ALPINE_PEAK';
 
     this.normal = new THREE.Vector3(0, 1, 0);
     this._passedGates = new Set();
@@ -46,9 +47,25 @@ export class SkiPhysics {
     this.reset();
   }
 
+  setMap(mapId) {
+    this.mapId = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+  }
+
   applyPreset(preset) {
     if (!preset) return;
     this.preset = preset;
+  }
+
+  continueEndless() {
+    this.finished = false;
+    this.endlessMode = true;
+    const fwdX = -Math.sin(this.heading);
+    const fwdZ = -Math.cos(this.heading);
+    const resumeSpd = Math.max(this.speed, 16.0);
+    this.vx = fwdX * resumeSpd;
+    this.vz = fwdZ * resumeSpd;
+    this.speed = resumeSpd;
+    this.speedKmh = resumeSpd * 3.6;
   }
 
   reset() {
@@ -68,6 +85,12 @@ export class SkiPhysics {
     this.speedKmh = this.speed * 3.6;
     this.distance = 0;
     this.topSpeedKmh = 0;
+    this.runTime = 0;
+    this.surface = this.terrain.getSurfaceType ? this.terrain.getSurfaceType(0, 0) : 'snow';
+    this.biomeIndex = 0;
+    this.biomeName = this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'ALPINE RIDGE';
+    this.finished = false;
+    this.endlessMode = false;
 
     this.grounded = true;
     this.airTime = 0;
@@ -75,6 +98,7 @@ export class SkiPhysics {
     this.peakAirHeight = 0;
     this.coyoteTimer = 0.12;
     this.jumpBufferTimer = 0;
+    this._airPopCooldown = 0;
 
     this.isTucking = false;
     this.isSliding = false;
@@ -169,6 +193,28 @@ export class SkiPhysics {
       return;
     }
 
+    if (this.finished) {
+      const drag = Math.exp(-1.55 * dt);
+      this.vx *= drag;
+      this.vz *= drag;
+      this.x += this.vx * dt;
+      this.z += this.vz * dt;
+      this.terrain.getNormal(this.x, this.z, this.normal);
+      this.y = this.terrain.getHeight(this.x, this.z);
+      this.vy = 0;
+      this.grounded = true;
+      this.edgeAngle *= Math.exp(-4.0 * dt);
+      this.speed = Math.hypot(this.vx, this.vz);
+      this.speedKmh = this.speed * 3.6;
+      return;
+    }
+
+    this.runTime += dt;
+    if (this._airPopCooldown > 0) {
+      this._airPopCooldown = Math.max(0, this._airPopCooldown - dt);
+    }
+    this.surface = this.terrain.getSurfaceType ? this.terrain.getSurfaceType(this.x, this.z) : 'snow';
+
     // Combo & wobble / boost timers
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
@@ -197,9 +243,14 @@ export class SkiPhysics {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     }
 
-    // Edge carving feel
+    const isGlacier = this.mapId === 'GLACIER_RIVER';
+    const isIce = this.surface === 'ice';
+
+    // Edge carving feel (slightly smoother wide carving arcs on ice)
     const targetEdge = steerInput;
-    const edgeRate = this.grounded ? (steerInput !== 0 ? 9.5 : 8.5) : 3.5;
+    const edgeRate = this.grounded
+      ? (isIce ? (steerInput !== 0 ? 8.2 : 6.8) : (steerInput !== 0 ? 9.5 : 8.5))
+      : 3.5;
     this.edgeAngle += (targetEdge - this.edgeAngle) * (1 - Math.exp(-edgeRate * dt));
 
     // Heading turn rate (sharper during power slide, responsive carving at speed)
@@ -227,24 +278,29 @@ export class SkiPhysics {
     const rightX = Math.cos(this.heading);
     const rightZ = -Math.sin(this.heading);
 
+    // Map/surface tuning: fast glassy ice center vs heavy snowbanks on GLACIER_RIVER
+    const iceAccelMult = isGlacier ? (isIce ? 1.15 : 0.84) : (isIce ? 1.08 : 1.0);
+    const surfSpeedMult = isGlacier ? (isIce ? 1.12 : 0.74) : (isIce ? 1.06 : 1.0);
+    const surfDragMult = isGlacier && isIce ? 0.78 : (isIce ? 0.86 : 1.0);
+
     if (this.grounded) {
       this.coyoteTimer = 0.12;
 
       // Project gravity onto the slope surface (downslope acceleration!)
       const dotGN = -g * this.normal.y;
-      const gSlopeX = -dotGN * this.normal.x;
-      const gSlopeZ = -dotGN * this.normal.z;
+      const gSlopeX = -dotGN * this.normal.x * iceAccelMult;
+      const gSlopeZ = -dotGN * this.normal.z * iceAccelMult;
 
       this.vx += gSlopeX * dt;
       this.vz += gSlopeZ * dt;
 
       // Extra subtle alpine tuck propulsion & slight natural minimum glide
       if (this.isTucking) {
-        this.vx += fwdX * (7.2 * gScale) * dt;
-        this.vz += fwdZ * (7.2 * gScale) * dt;
-      } else if (!this.isSliding && this.speed < 18.0 * sScale) {
-        this.vx += fwdX * (4.6 * gScale) * dt;
-        this.vz += fwdZ * (4.6 * gScale) * dt;
+        this.vx += fwdX * (7.2 * gScale * iceAccelMult) * dt;
+        this.vz += fwdZ * (7.2 * gScale * iceAccelMult) * dt;
+      } else if (!this.isSliding && this.speed < 18.0 * sScale * surfSpeedMult) {
+        this.vx += fwdX * (4.6 * gScale * iceAccelMult) * dt;
+        this.vz += fwdZ * (4.6 * gScale * iceAccelMult) * dt;
       }
 
       // Boost forward thrust (~1.25x top speed burst)
@@ -258,15 +314,19 @@ export class SkiPhysics {
       const vFwd = this.vx * fwdX + this.vz * fwdZ;
       const vLat = this.vx * rightX + this.vz * rightZ;
 
-      // Carving grip scrubs lateral slip strongly; power slide drifts wide with heavy braking
-      const latGrip = this.isSliding ? 3.2 : 8.8;
+      // Carving grip: crisp on snow, smooth sweeping drift on ice!
+      const latGrip = isGlacier && isIce
+        ? (this.isSliding ? 2.1 : 5.4)
+        : (isIce ? (this.isSliding ? 2.4 : 6.8) : (this.isSliding ? 3.2 : 8.8));
       const newVLat = vLat * Math.exp(-latGrip * dt);
 
-      // Drag scaled by preset (TWILIGHT RUSH runs noticeably faster!) & reduced during boost
-      let aeroDrag = (this.isTucking ? 0.0038 : 0.0062) * dScale;
+      // Drag scaled by preset, surface & boost (side snowbanks on GLACIER_RIVER add noticeable powder drag)
+      let aeroDrag = (this.isTucking ? 0.0038 : 0.0062) * dScale * surfDragMult;
+      if (isGlacier && !isIce) aeroDrag += 0.010;
       if (this.boostTimer > 0) aeroDrag *= 0.72;
       if (this.isSliding) aeroDrag += 0.045;
-      const edgeDrag = Math.abs(this.edgeAngle) * 0.14 + (this.isSliding ? 1.55 : 0);
+      const snowBankDrag = isGlacier && !isIce ? 0.36 : 0;
+      const edgeDrag = Math.abs(this.edgeAngle) * (isIce ? 0.09 : 0.14) + (this.isSliding ? 1.55 : 0) + snowBankDrag;
       const speedLoss = (aeroDrag * vFwd * Math.abs(vFwd) + edgeDrag * vFwd) * dt;
       const newVFwd = Math.max(0, vFwd - speedLoss);
 
@@ -276,7 +336,7 @@ export class SkiPhysics {
       // Clamp extreme speed safely (boost raises cap by +25%)
       const horizSpeed = Math.hypot(this.vx, this.vz);
       const boostMult = 1 + 0.25 * this.boostIntensity;
-      const maxSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * boostMult;
+      const maxSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * surfSpeedMult * boostMult;
       if (horizSpeed > maxSpeed) {
         const s = maxSpeed / horizSpeed;
         this.vx *= s;
@@ -424,19 +484,44 @@ export class SkiPhysics {
         (-this.normal.x * this.vx - this.normal.z * this.vz) / Math.max(0.25, this.normal.y);
       const dropGap = groundY - this.y;
 
-      // If slope drops away significantly faster than gravity bends trajectory -> natural launch!
-      if (this.y > groundY + 0.52 && slopeFollowVy < this.vy - 4.2 && this.speed > 17) {
-        this.grounded = false;
-        this.airTime = 0.02;
-        this.heightAboveGround = this.y - groundY;
-        this.peakAirHeight = this.heightAboveGround;
-      } else if (dropGap > -0.75) {
-        this.y = groundY;
-        this.vy = slopeFollowVy;
-        this.heightAboveGround = 0;
-      } else {
-        this.grounded = false;
-        this.airTime = 0.02;
+      // Natural convex mogul / roller / kicker launch proportional to speed & terrain curvature
+      let popped = false;
+      if (this._airPopCooldown <= 0 && this.speed > 12.5) {
+        const dirX = this.vx / this.speed;
+        const dirZ = this.vz / this.speed;
+        const sampleD = 1.6;
+        const hAhead = this.terrain.getHeight(this.x + dirX * sampleD, this.z + dirZ * sampleD);
+        const hBehind = this.terrain.getHeight(this.x - dirX * sampleD, this.z - dirZ * sampleD);
+        const conv = (2.0 * groundY - hAhead - hBehind) / (sampleD * sampleD);
+        const centripetal = this.speed * this.speed * conv;
+        if (conv > 0.015 && centripetal > g * 0.68) {
+          this.grounded = false;
+          this.airTime = 0.02;
+          this._airPopCooldown = 0.36;
+          const bonusPop = Math.min(4.8, (centripetal - g * 0.68) * 0.14 + 0.9);
+          this.y = groundY + 0.14;
+          this.vy = Math.max(slopeFollowVy, 2.2) + bonusPop;
+          this.heightAboveGround = 0.14;
+          this.peakAirHeight = 0.14;
+          popped = true;
+        }
+      }
+
+      if (!popped) {
+        // Fallback steep drop rollover launch
+        if (this.y > groundY + 0.52 && slopeFollowVy < this.vy - 4.2 && this.speed > 17) {
+          this.grounded = false;
+          this.airTime = 0.02;
+          this.heightAboveGround = this.y - groundY;
+          this.peakAirHeight = this.heightAboveGround;
+        } else if (dropGap > -0.75) {
+          this.y = groundY;
+          this.vy = slopeFollowVy;
+          this.heightAboveGround = 0;
+        } else {
+          this.grounded = false;
+          this.airTime = 0.02;
+        }
       }
     } else {
       this.peakAirHeight = Math.max(this.peakAirHeight, this.heightAboveGround);
@@ -522,7 +607,17 @@ export class SkiPhysics {
       this.topSpeedKmh = this.speedKmh;
     }
 
-    // Track PB live (save throttled every 100m or on crash)
+    // Biome progression on ALPINE_PEAK (500m per biome, loops past 2000m in Endless Mode)
+    if (this.mapId === 'ALPINE_PEAK' && this.terrain.getBiomeAtDistance) {
+      const { index, biome } = this.terrain.getBiomeAtDistance(this.distance);
+      if (index !== this.biomeIndex) {
+        this.biomeIndex = index;
+        this.biomeName = biome.name;
+        this.callbacks.onBiomeChange?.(biome, index);
+      }
+    }
+
+    // Track PB live (save throttled every 100m or on crash/finish)
     if (this.distance > this.pb.bestDistance) {
       this.pb.bestDistance = this.distance;
       this.newPb = true;
@@ -536,12 +631,27 @@ export class SkiPhysics {
       savePersonalBest(this.pb);
     }
 
+    // 2,000m Basecamp Finish trigger
+    if (!this.endlessMode && !this.finished && !this.crashed && this.distance >= 2000) {
+      this.finished = true;
+      savePersonalBest(this.pb);
+      this.callbacks.onFinish?.({
+        dist: this.distance,
+        topSpeed: this.topSpeedKmh,
+        maxCombo: this.maxCombo,
+        newPb: this.newPb,
+        score: this.score,
+        runTime: this.runTime
+      });
+      return;
+    }
+
     this._checkCheckpoints();
     this._checkObstacles();
   }
 
   triggerBoost(duration = 2.0) {
-    if (this.crashed) return;
+    if (this.crashed || this.finished) return;
     const wasActive = this.boostTimer > 0.15;
     this.boostTimer = Math.min(3.6, this.boostTimer + duration);
     this.boostGauge = Math.max(0, Math.min(1, this.boostTimer / 3.6));
@@ -550,7 +660,8 @@ export class SkiPhysics {
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
     const sScale = this.preset?.maxSpeedScale ?? 1.0;
-    const maxBoostSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * 1.25;
+    const surfMult = this.mapId === 'GLACIER_RIVER' && this.surface === 'ice' ? 1.12 : 1.0;
+    const maxBoostSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * surfMult * 1.25;
     this.vx += fwdX * 4.0;
     this.vz += fwdZ * 4.0;
     const hSpd = Math.hypot(this.vx, this.vz);

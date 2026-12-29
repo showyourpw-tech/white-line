@@ -37,6 +37,7 @@ export class CameraController {
     this._shakePhase = 0;
     this._bounceY = 0;
     this._bounceVel = 0;
+    this._landShake = 0;
     this._blindCrestLag = 0;
     this._droneSweep = 0;
     this._prevSlopePitch = 0;
@@ -83,6 +84,10 @@ export class CameraController {
     this._bounceVel -= Math.min(intensity * 3.8, 7.5);
   }
 
+  triggerLandingShake(intensity) {
+    this._landShake = Math.max(this._landShake, Math.min(0.32, intensity * 0.16));
+  }
+
   snapToSkier(state) {
     if (!state) return;
     this.skier.setViewMode(this.mode);
@@ -113,6 +118,7 @@ export class CameraController {
     this._roll = 0;
     this._bounceY = 0;
     this._bounceVel = 0;
+    this._landShake = 0;
     this._blindCrestLag = 0;
     this._droneSweep = 0;
     this.camera.position.copy(this._pos);
@@ -126,8 +132,9 @@ export class CameraController {
     this._titleTime += dt;
     this._shakePhase += dt;
 
-    // Decay near-miss FOV punch
+    // Decay near-miss FOV punch & landing micro-shake
     this._fovPunch = damp(this._fovPunch, 0, 5.2, dt);
+    this._landShake = damp(this._landShake, 0, 9.0, dt);
 
     // Landing bounce spring
     const k = 120;
@@ -146,9 +153,15 @@ export class CameraController {
     } else if (this.mode === 'FPV') {
       this._updateFPV(state, dt);
     } else if (this.mode === 'DRONE') {
-      this._updateDrone(state, dt);
+      this._updateDrone(state, dt, bearState);
     } else {
       this._updateChase(state, dt);
+    }
+
+    // Subtle crisp landing impact camera shake
+    if (this._landShake > 0.004) {
+      this.camera.position.x += Math.sin(this._shakePhase * 62.0) * this._landShake * 0.55;
+      this.camera.position.y += Math.cos(this._shakePhase * 54.0) * this._landShake;
     }
 
     // Subtle exhilarating boost micro-shake
@@ -336,11 +349,12 @@ export class CameraController {
   }
 
   /**
-   * Cinematic FPV Drone Cam (local-offset damped so skier stays clearly visible at 140 km/h):
-   * - Diagonal high-speed banking chase
-   * - Big-jump wide sweep-out revealing the canyon & vertical drop, then dives back down
+   * Dual-Subject Cinematic FPV Drone Cam:
+   * - When bear chase is active, pulls back diagonally away from the nearest canyon wall
+   *   and frames BOTH the skier/skater AND the pursuing grizzly cleanly in one shot.
+   * - Sweeps out smoothly during big jumps to showcase canyon depth and vertical drop.
    */
-  _updateDrone(state, dt) {
+  _updateDrone(state, dt, bearState = null) {
     this.skier.setViewMode('DRONE');
     const fwdX = -Math.sin(state.heading);
     const fwdZ = -Math.cos(state.heading);
@@ -352,38 +366,86 @@ export class CameraController {
       this.terrain.isJumpZone(state.z);
     this._droneSweep = damp(this._droneSweep, bigAir ? 1.0 : 0.0, bigAir ? 2.6 : 1.7, dt);
 
-    const orbitSide = Math.sin(this._titleTime * 0.55) * 0.55 + Math.sign(state.edgeAngle || 1) * 0.45;
-    const targetSide = orbitSide * (3.4 + this._droneSweep * 4.8);
-    const targetBack = 5.4 + this._droneSweep * 5.2;
-    const targetUp = 2.8 + this._droneSweep * 4.5 + Math.sin(this._titleTime * 0.9) * 0.45;
+    const hasBear = bearState && bearState.enabled && !bearState.caught && !state.crashed;
+    let targetSide;
+    let targetBack;
+    let targetUp;
+    let lookX;
+    let lookY;
+    let lookZ;
+    let gapBonusFov = 0;
 
-    this._droneSide = damp(this._droneSide, targetSide, 4.5, dt);
-    this._droneBack = damp(this._droneBack, targetBack, 5.0, dt);
-    this._droneUp = damp(this._droneUp, targetUp, 4.2, dt);
+    if (hasBear) {
+      const gap = Math.max(4, bearState.gap ?? Math.hypot(bearState.x - state.x, bearState.z - state.z));
+      // Bias camera to the OPEN side away from the nearest canyon/valley wall
+      const courseC = this.terrain.getCourseCenter(state.z);
+      const dxC = state.x - courseC;
+      const sideSign = Math.abs(dxC) > 2.0 ? (dxC > 0 ? -1 : 1) : (Math.sin(this._titleTime * 0.22) >= 0 ? 1 : -1);
 
-    const camX = state.x - fwdX * this._droneBack + rightX * this._droneSide;
-    const camZ = state.z - fwdZ * this._droneBack + rightZ * this._droneSide;
-    const camGroundY = this.terrain.getSafeClearanceHeight(camX, camZ, 0.8);
-    const camY = Math.max(state.y + this._droneUp, camGroundY + 1.6);
+      targetBack = Math.min(24.0, gap * 0.62 + 8.5) + this._droneSweep * 3.0;
+      targetSide = sideSign * (4.8 + Math.min(4.2, gap * 0.12) + this._droneSweep * 2.8);
+      targetUp = 6.0 + Math.min(5.2, gap * 0.13) + this._droneSweep * 2.8;
+
+      // Focus weighted toward skier (0.60) and bear (0.40) so BOTH read dramatically in frame
+      lookX = state.x * 0.60 + bearState.x * 0.40;
+      lookY = (state.y + 1.0) * 0.60 + (bearState.y + 1.2) * 0.40;
+      lookZ = state.z * 0.60 + bearState.z * 0.40;
+      gapBonusFov = Math.min(9.0, Math.max(0, (gap - 12) * 0.35));
+    } else {
+      const orbitSide = Math.sin(this._titleTime * 0.55) * 0.55 + Math.sign(state.edgeAngle || 1) * 0.45;
+      targetSide = orbitSide * (3.6 + this._droneSweep * 4.8);
+      targetBack = 6.2 + this._droneSweep * 5.2;
+      targetUp = 3.2 + this._droneSweep * 4.5 + Math.sin(this._titleTime * 0.9) * 0.45;
+      lookX = state.x + fwdX * (3.6 + this._droneSweep * 3.0);
+      lookY = state.y + 0.55 - this._droneSweep * 1.1;
+      lookZ = state.z + fwdZ * (3.6 + this._droneSweep * 3.0);
+    }
+
+    this._droneSide = damp(this._droneSide, targetSide, 3.8, dt);
+    this._droneBack = damp(this._droneBack, targetBack, 4.0, dt);
+    this._droneUp = damp(this._droneUp, targetUp, 3.8, dt);
+
+    let camX;
+    let camZ;
+    if (hasBear) {
+      // Frame cleanly behind bear + skier axis so diagonal perspective catches both subjects
+      const dx = state.x - bearState.x;
+      const dz = state.z - bearState.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const axX = dx / len;
+      const axZ = dz / len;
+      const perpX = -axZ;
+      const perpZ = axX;
+      camX = bearState.x - axX * Math.min(11.5, this._droneBack * 0.42) + perpX * this._droneSide;
+      camZ = bearState.z - axZ * Math.min(11.5, this._droneBack * 0.42) + perpZ * this._droneSide;
+    } else {
+      camX = state.x - fwdX * this._droneBack + rightX * this._droneSide;
+      camZ = state.z - fwdZ * this._droneBack + rightZ * this._droneSide;
+    }
+
+    const camGroundY = this.terrain.getSafeClearanceHeight(camX, camZ, 0.9);
+    const camY = Math.max(state.y + this._droneUp, camGroundY + 2.0);
 
     this._pos.set(camX, camY, camZ);
-    this._enforceGroundClearance(1.6);
+    this._enforceGroundClearance(1.8);
     this._enforceSightline(state.x, state.y, state.z);
     this._enforceTreeSightline(state.x, state.y + 1.0, state.z);
+    if (hasBear) {
+      this._enforceSightline(bearState.x, bearState.y, bearState.z);
+      this._enforceTreeSightline(bearState.x, bearState.y + 1.2, bearState.z);
+    }
 
-    this._desiredLook.set(
-      state.x + fwdX * (3.6 + this._droneSweep * 3.0),
-      state.y + 0.55 - this._droneSweep * 1.1,
-      state.z + fwdZ * (3.6 + this._droneSweep * 3.0)
-    );
-    this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-14 * dt));
+    this._desiredLook.set(lookX, lookY, lookZ);
+    this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-12 * dt));
 
     const speedRatio = Math.min(state.speedKmh / 145, 1.0);
-    const boostFov = (state.boostIntensity || 0) * 11.0;
-    const targetFov = 66 + speedRatio * 12 + this._droneSweep * 9 + this._fovPunch + boostFov;
+    const boostFov = (state.boostIntensity || 0) * 10.0;
+    const targetFov = Math.min(82, 64 + speedRatio * 10 + this._droneSweep * 7 + gapBonusFov + this._fovPunch + boostFov);
     this._fov = damp(this._fov, targetFov, 5.0, dt);
 
-    const targetRoll = -state.edgeAngle * 0.24 - orbitSide * (0.12 + this._droneSweep * 0.12);
+    const targetRoll = hasBear
+      ? -state.edgeAngle * 0.14
+      : -state.edgeAngle * 0.22 - Math.sign(this._droneSide || 1) * (0.08 + this._droneSweep * 0.10);
     this._roll = damp(this._roll, targetRoll, 5.5, dt);
 
     this.camera.position.copy(this._pos);

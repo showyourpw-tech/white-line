@@ -48,11 +48,21 @@
     <!-- Bear Danger Pulsing Crimson Vignette (intensifies inside 15m) -->
     <div id="bear-danger-overlay" aria-hidden="true"></div>
 
-    <!-- Title Screen: Frameless floating logo + preset badge + PLAY + secondary controls row -->
+    <!-- Title Screen: Frameless floating logo + map selector cards + PLAY + secondary controls row -->
     <section id="title-screen" aria-label="Title screen">
       <div class="title-center">
-        <button id="title-preset" class="preset-badge preset-badge-btn" type="button" title="Click to switch preset">GOLDEN POWDER</button>
+        <button id="title-preset" class="preset-badge preset-badge-btn" type="button" title="Active biome or weather">ALPINE RIDGE</button>
         <h1 class="title-logo">WHITE LINE</h1>
+        <div class="map-selector" role="radiogroup" aria-label="Select course">
+          <button id="map-alpine-btn" class="map-card active" type="button" role="radio" aria-checked="true" data-map="ALPINE_PEAK">
+            <span class="map-card-name">ALPINE PEAK</span>
+            <span class="map-card-sub">SKIS &middot; 4 BIOMES</span>
+          </button>
+          <button id="map-glacier-btn" class="map-card" type="button" role="radio" aria-checked="false" data-map="GLACIER_RIVER">
+            <span class="map-card-name">GLACIER RIVER</span>
+            <span class="map-card-sub">SKATES &middot; ICE CANYON</span>
+          </button>
+        </div>
         <button id="play-btn" type="button">PLAY</button>
         <div class="title-secondary-row">
           <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
@@ -69,6 +79,10 @@
           <span id="hud-dist" class="hud-value hud-dist-value">0</span>
           <span class="hud-unit">M</span>
         </div>
+        <div id="hud-goal-wrap" class="hud-goal-wrap">
+          <span id="hud-goal-label" class="hud-goal-label">2,000M GOAL</span>
+          <div class="hud-goal-bar"><div id="hud-goal-fill"></div></div>
+        </div>
         <div class="hud-sub">
           <span class="hud-label">PB</span>
           <span id="hud-pb">0M &middot; 0KM/H</span>
@@ -77,7 +91,7 @@
           <span class="hud-label">PTS</span>
           <span id="hud-score">0</span>
         </div>
-        <div id="hud-preset" class="hud-preset-label">GOLDEN POWDER</div>
+        <div id="hud-preset" class="hud-preset-label">ALPINE RIDGE</div>
       </div>
 
       <!-- Top-Center Rearview Mirror Frame + Bear Pursuit Distance Capsule -->
@@ -164,16 +178,41 @@
           <div class="controls-item"><span class="keycap">R / M</span><span>즉시 재시작 / 사운드</span></div>
         </div>
 
-        <div class="controls-section-label">SCORING &amp; TIPS</div>
+        <div class="controls-section-label">MAPS, BIOMES &amp; GOAL</div>
         <ul class="controls-tips">
-          <li><strong>PTS</strong>: 주행 거리(1M=+1), 체크포인트 게이트(+250), 클린 점프, <strong>NEAR MISS</strong> 콤보, 공중 트릭 <strong>STOMP!</strong> 성공 시 실시간 누적됩니다.</li>
-          <li><strong>NEAR MISS</strong>: 시속 80km 이상으로 나무·바위를 2m 이내로 스치면 슬로모션과 함께 콤보(xN) 배율이 오릅니다.</li>
-          <li><strong>BOOST</strong>: 니어미스·게이트 통과·<strong>STOMP!</strong> 착지 시 최고 속도가 1.25배 상승해 추격 거리를 벌릴 수 있습니다.</li>
-          <li><strong>BEAR CHASE</strong>: 상단 <strong>REAR</strong> 백미러로 거리를 확인하세요. <strong>S</strong> 감속을 길게 유지하면 잡히니 <strong>W</strong> 가속과 부스트를 연결하세요.</li>
+          <li><strong>ALPINE PEAK</strong>: 스키 장비로 500m마다 바뀌는 4개 바이옴(ALPINE RIDGE &rarr; PINE FOREST &rarr; BLIZZARD CANYON &rarr; ICE CHUTE)을 주파하세요.</li>
+          <li><strong>GLACIER RIVER</strong>: 아이스 스케이트로 자동 전환! 중앙 얼음 강은 최고속·부드러운 드리프트가 가능하고, 측면 설면은 감속됩니다.</li>
+          <li><strong>2,000M BASECAMP</strong>: 두 맵 모두 2,000m 산장 결승선 도착 시 완주! <strong>ENDLESS MODE</strong>로 계속 질주할 수 있습니다.</li>
+          <li><strong>NEAR MISS &amp; BOOST</strong>: 시속 80km 이상으로 장애물을 2m 내로 스치거나 <strong>STOMP!</strong> 착지 시 부스터(1.25배)가 발동해 <strong>BEAR CHASE</strong>에서 벗어날 수 있습니다.</li>
         </ul>
 
         <div class="controls-footer">
           <button id="controls-done-btn" class="crash-cta" type="button">GOT IT</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Finish Overlay: 2,000m Basecamp Reached -->
+    <section id="finish-screen" aria-label="Course complete">
+      <div class="crash-content">
+        <div class="finish-kicker">BASECAMP REACHED</div>
+        <div id="finish-new-pb" class="crash-new-pb">NEW PB</div>
+        <div class="crash-primary">
+          <span class="finish-dist">2,000</span><span class="crash-unit">M</span>
+        </div>
+        <div id="finish-map-name" class="finish-map-name">ALPINE PEAK</div>
+        <div class="crash-stats">
+          <span>PTS <strong id="finish-score">0</strong></span>
+          <span class="crash-sep">&middot;</span>
+          <span>TOP <strong id="finish-speed">0</strong> KM/H</span>
+          <span class="crash-sep">&middot;</span>
+          <span>MAX <strong id="finish-combo">x1</strong></span>
+          <span class="crash-sep">&middot;</span>
+          <span>TIME <strong id="finish-time">0.0S</strong></span>
+        </div>
+        <div class="pause-actions">
+          <button id="finish-replay-btn" class="crash-cta" type="button">PLAY AGAIN</button>
+          <button id="finish-endless-btn" class="crash-cta finish-endless-cta" type="button">ENDLESS MODE</button>
         </div>
       </div>
     </section>

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import {
   ENV_PRESETS,
+  ALPINE_BIOMES,
+  GLACIER_RIVER_PRESET,
   createTerrainMaterial,
   createPineMaterial,
   createMistMaterial,
   createDistantMountainMaterial,
+  createWaterfallMaterial,
   createRockTextures
 } from './shader.js';
 
@@ -323,10 +326,12 @@ const GATE_INTERVAL = 250;
 export class TerrainSystem {
   constructor(scene) {
     this.scene = scene;
+    this.mapId = 'ALPINE_PEAK';
     this.preset = ENV_PRESETS[0];
     this.terrainMat = createTerrainMaterial();
     this.mistMat = createMistMaterial();
     this.distantMat = createDistantMountainMaterial();
+    this.waterfallMat = createWaterfallMaterial();
 
     this.chunks = [];
     this.activeChunkMap = new Map();
@@ -342,14 +347,46 @@ export class TerrainSystem {
     this._initCheckpointGates();
     this._initMistBands();
     this._initDistantMountains();
+    this._initGlacierLandmarks();
+    this._initFinishBasecamp();
 
     // Populate initial course around z = 0
     this.update(0, 0, true);
   }
 
+  setMap(mapId) {
+    const nextMap = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+    this.mapId = nextMap;
+    if (this.glacierGroup) {
+      this.glacierGroup.visible = nextMap === 'GLACIER_RIVER';
+    }
+    this.reset();
+  }
+
+  /**
+   * Returns active 500m biome for ALPINE_PEAK (loops seamlessly every 2,000m in Endless Mode).
+   */
+  getBiomeAtDistance(d) {
+    const wrapped = ((Math.max(0, d)) % 2000);
+    let idx = 0;
+    if (wrapped >= 1500) idx = 3;
+    else if (wrapped >= 1000) idx = 2;
+    else if (wrapped >= 500) idx = 1;
+    return { index: idx, biome: ALPINE_BIOMES[idx] };
+  }
+
   applyPreset(preset) {
     if (!preset) return;
     this.preset = preset;
+    this.updateAtmosphereUniforms(preset);
+    this.reset();
+  }
+
+  /**
+   * Lightweight live uniform update for smooth biome cross-fades (NO chunk rebuild!).
+   */
+  updateAtmosphereUniforms(preset) {
+    if (!preset) return;
     const sunDir = new THREE.Vector3(...preset.sunDir).normalize();
 
     const tu = this.terrainMat.userData.uniforms;
@@ -375,15 +412,24 @@ export class TerrainSystem {
     du.uShadowColor.value.set(preset.shadowBlue);
     du.uSnowColor.value.set(preset.snowLit);
 
-    this.reset();
+    if (this.waterfallMat?.uniforms?.uFogColor) {
+      this.waterfallMat.uniforms.uFogColor.value.set(preset.fogColor);
+    }
   }
 
   /**
-   * Smooth meandering valley centerline (downhill is -Z).
+   * Smooth meandering valley / canyon centerline (downhill is -Z).
    */
   getCourseCenter(z) {
     const d = Math.max(0, -z);
     const ramp = smoothstep(0, 140, d);
+    if (this.mapId === 'GLACIER_RIVER') {
+      return ramp * (
+        Math.sin(d * 0.0052) * 24.0 +
+        Math.sin(d * 0.0112 + 0.9) * 11.5 +
+        Math.cos(d * 0.0028 + 0.5) * 10.0
+      );
+    }
     return ramp * (
       Math.sin(d * 0.0046) * 28.0 +
       Math.sin(d * 0.0115 + 1.4) * 14.0 +
@@ -392,45 +438,135 @@ export class TerrainSystem {
   }
 
   /**
+   * Half-width of the turquoise frozen river channel on GLACIER_RIVER (~8.2 - 11.8m).
+   */
+  getRiverHalfWidth(z) {
+    const d = Math.max(0, -z);
+    const wave = Math.sin(d * 0.013 + 0.4) * 0.5 + 0.5;
+    const widen = Math.cos(d * 0.0062 + 1.2) * 0.5 + 0.5;
+    const startWide = (1.0 - smoothstep(0, 120, d)) * 2.2;
+    return 8.2 + wave * 2.4 + widen * 1.2 + startWide;
+  }
+
+  /**
+   * Continuous surface ice mask [0..1]: 1 = solid glacial ice, 0 = snow.
+   */
+  getSurfaceMask(x, z) {
+    const d = Math.max(0, -z);
+    if (this.mapId === 'GLACIER_RIVER') {
+      // Keep the basecamp finish plaza snowy/frosted near 2000m
+      const finishFade = 1.0 - smoothstep(1955, 1982, d) * (1.0 - smoothstep(2028, 2055, d));
+      const c = this.getCourseCenter(z);
+      const hw = this.getRiverHalfWidth(z);
+      const dist = Math.abs(x - c);
+      const organic = (fbm2D(x * 0.09 + 2.1, z * 0.09 - 1.4, 2) - 0.5) * 1.8;
+      return smoothstep(hw + 1.4, hw - 1.5, dist + organic) * finishFade;
+    }
+    // ALPINE_PEAK: icy center chute in the 1500..2000m ICE CHUTE biome
+    const wrapped = d % 2000;
+    if (wrapped >= 1490 && wrapped <= 2000) {
+      const biomeFade = smoothstep(1490, 1560, wrapped) * (1.0 - smoothstep(1930, 1975, wrapped));
+      if (biomeFade > 0.01) {
+        const c = this.getCourseCenter(z);
+        const dist = Math.abs(x - c);
+        return smoothstep(13.0, 5.5, dist) * biomeFade * 0.92;
+      }
+    }
+    return 0;
+  }
+
+  getSurfaceType(x, z) {
+    return this.getSurfaceMask(x, z) >= 0.35 ? 'ice' : 'snow';
+  }
+
+  /**
+   * Natural convex moguls / rollers (0.55 - 1.15m) that pop fast skiers/skaters airborne.
+   */
+  getMogulBump(x, z) {
+    const d = -z;
+    if (d < 75) return 0;
+    // Keep 2000m finish flat for the basecamp arch
+    const finishFade = 1.0 - smoothstep(1940, 1970, d) * (1.0 - smoothstep(2030, 2060, d));
+    if (finishFade <= 0.01) return 0;
+
+    const c = this.getCourseCenter(z);
+    const dist = Math.abs(x - c);
+    if (dist > 26) return 0;
+
+    const edgeFade = smoothstep(26, 6, dist);
+    const cellZ = Math.floor(d / 44);
+    const localZ = (d - cellZ * 44) - 22;
+    const seed = hash1(cellZ * 31 + 17);
+    // ~72% of 44m cells have a subtle rounded roller / mogul hump
+    if (seed < 0.28) return 0;
+
+    const lateralOffset = (hash1(cellZ * 43 + 9) - 0.5) * (this.mapId === 'GLACIER_RIVER' ? 8.0 : 12.0);
+    const dx = x - (c + lateralOffset);
+    const width = this.mapId === 'GLACIER_RIVER' ? 7.5 : 8.5;
+    const length = 7.2 + seed * 3.8;
+    const q = (dx * dx) / (width * width) + (localZ * localZ) / (length * length);
+    if (q >= 1.0) return 0;
+
+    const bump = Math.pow(1.0 - q, 1.85);
+    const amp = this.mapId === 'GLACIER_RIVER' ? (0.48 + seed * 0.42) : (0.65 + seed * 0.55);
+    return bump * amp * edgeFade * finishFade;
+  }
+
+  /**
    * Safe sinuous slalom ribbon free of trunks so the course is always thrilling yet fair.
    */
   getSafePathX(z) {
     const d = Math.max(0, -z);
+    if (this.mapId === 'GLACIER_RIVER') {
+      return this.getCourseCenter(z) + Math.sin(d * 0.024 + 0.5) * 4.0;
+    }
     return this.getCourseCenter(z) + Math.sin(d * 0.032 + 0.8) * 6.5;
   }
 
   /**
-   * Oscillates between wide powder bowls and tense tree corridors, scaled by preset.corridorScale.
+   * Playable corridor half-width (canyon width on GLACIER_RIVER; biome-scaled on ALPINE_PEAK).
    */
   getCorridorHalfWidth(z) {
     const d = Math.max(0, -z);
+    if (this.mapId === 'GLACIER_RIVER') {
+      return this.getRiverHalfWidth(z) + 9.2;
+    }
     const startWide = 1.0 - smoothstep(0, 180, d);
     const wave = Math.sin(d * 0.0085) * 0.5 + 0.5;
     const pinch = Math.cos(d * 0.021 + 0.9) * 0.5 + 0.5;
     const base = 21.5 + wave * 24.0 + pinch * 4.5;
-    const scaled = (base + startWide * 14.0) * (this.preset?.corridorScale ?? 1.0);
+    const biomeScale = this.getBiomeAtDistance(d).biome?.corridorScale ?? 1.0;
+    const scaled = (base + startWide * 14.0) * biomeScale;
     return Math.max(16.0, scaled); // Always preserves >= 26m safe central corridor
   }
 
   /**
-   * Natural jump kicker spaced by preset.kickerSpacing inside the playable corridor.
+   * Natural jump kicker spaced by biome/map settings inside the playable corridor.
    */
   getKickerBoost(x, z) {
     const d = -z;
     if (d < 85) return 0;
-    const spacing = this.preset?.kickerSpacing ?? 175;
-    const kHeight = this.preset?.kickerHeight ?? 2.85;
+    // Clear around 2000m finish arch
+    if (d > 1935 && d < 2065) return 0;
+
+    const biome = this.mapId === 'GLACIER_RIVER'
+      ? GLACIER_RIVER_PRESET
+      : this.getBiomeAtDistance(d).biome;
+    const spacing = biome?.kickerSpacing ?? 175;
+    const kHeight = biome?.kickerHeight ?? 2.85;
     const idx = Math.floor((d + 40) / spacing);
     const centerD = idx * spacing + 45 + (hash1(idx * 13 + 7) - 0.5) * 26;
     const dz = d - centerD;
     if (dz < -22 || dz > 14) return 0;
 
     const kZ = -centerD;
-    const kX = this.getCourseCenter(kZ) + (hash1(idx * 29 + 3) - 0.5) * 10;
+    const spread = this.mapId === 'GLACIER_RIVER' ? 5.5 : 10.0;
+    const kX = this.getCourseCenter(kZ) + (hash1(idx * 29 + 3) - 0.5) * spread;
     const dx = x - kX;
-    if (Math.abs(dx) > 13.5) return 0;
+    const halfSpan = this.mapId === 'GLACIER_RIVER' ? 9.5 : 13.5;
+    if (Math.abs(dx) > halfSpan) return 0;
 
-    const lateral = smoothstep(13.5, 4.0, Math.abs(dx));
+    const lateral = smoothstep(halfSpan, halfSpan * 0.3, Math.abs(dx));
     let profile = 0;
     if (dz <= 0) {
       const t = 1 + dz / 22;
@@ -444,8 +580,11 @@ export class TerrainSystem {
 
   isJumpZone(z) {
     const d = -z;
-    if (d < 85) return false;
-    const spacing = this.preset?.kickerSpacing ?? 175;
+    if (d < 85 || (d > 1935 && d < 2065)) return false;
+    const biome = this.mapId === 'GLACIER_RIVER'
+      ? GLACIER_RIVER_PRESET
+      : this.getBiomeAtDistance(d).biome;
+    const spacing = biome?.kickerSpacing ?? 175;
     const idx = Math.floor((d + 40) / spacing);
     const centerD = idx * spacing + 45 + (hash1(idx * 13 + 7) - 0.5) * 26;
     return d >= centerD - 18 && d <= centerD + 38;
@@ -456,21 +595,65 @@ export class TerrainSystem {
    */
   getHeight(x, z) {
     const d = Math.max(0, -z);
-
-    // Base continuous alpine descent (~21.5 deg) + periodic steep blind-crest rollovers
-    const baseSlope = -d * 0.395;
-    const rolloverWave =
-      Math.sin(d * 0.017) * 5.8 +
-      Math.sin(d * 0.031 + 1.1) * 2.4;
-    const startGentle = smoothstep(0, 60, d);
-    const pitchY = baseSlope + rolloverWave * startGentle;
-
-    // Cross-section valley with domain-warped FBM flanks & ridged alpine buttresses (no straight walls!)
     const center = this.getCourseCenter(z);
-    const halfW = this.getCorridorHalfWidth(z);
     const rawDist = Math.abs(x - center);
+    const startGentle = smoothstep(0, 60, d);
+    const startFlat = 1.0 - smoothstep(0, 26, d);
+    // Gentle flat plaza around 2,000m Basecamp Lodge & Finish Arch
+    const finishFlat = smoothstep(1950, 1974, d) * (1.0 - smoothstep(2030, 2056, d));
 
-    // Keep central 26m skiable corridor smooth & fair; organically warp flanks beyond 12m
+    if (this.mapId === 'GLACIER_RIVER') {
+      // Winding frozen glacial gorge with moderate steady pitch, low snowbanks & towering cliffs
+      const pitchY =
+        -d * 0.295 +
+        (Math.sin(d * 0.015) * 3.8 + Math.sin(d * 0.029 + 0.8) * 1.6) * startGentle * (1.0 - finishFlat * 0.72);
+
+      const riverHW = this.getRiverHalfWidth(z);
+      const bankEnd = riverHW + 9.5;
+      const organicWallWarp =
+        (fbm2D(x * 0.022 + 5.1, z * 0.022 - 3.3, 3) - 0.5) * 5.8;
+      const effDist = Math.max(0, rawDist + organicWallWarp * smoothstep(riverHW - 1.0, riverHW + 6.0, rawDist));
+
+      // Flat glassy ice channel with tiny natural pressure undulations
+      let crossY = 0;
+      const iceWave = (fbm2D(x * 0.055, z * 0.055, 2) - 0.5) * 0.35;
+      if (effDist <= riverHW) {
+        crossY = iceWave * (1.0 - finishFlat * 0.7);
+      } else if (effDist <= bankEnd) {
+        // Gentle rideable snowy banks rising ~2.3m above river ice (slow-down risk/reward zone)
+        const bt = (effDist - riverHW) / (bankEnd - riverHW);
+        const snowDrift = (fbm2D(x * 0.065 + 7.2, z * 0.065 + 1.1, 3) - 0.5) * 0.85;
+        crossY = (bt * bt * (3 - 2 * bt) * 2.4 + snowDrift * bt) * (1.0 - finishFlat * 0.48);
+      } else {
+        // Towering stratified canyon rock walls rising 26 - 56m with upper forested rim shelves
+        const ct = effDist - bankEnd;
+        const strata = fbm2D(x * 0.018 + 2.3, z * 0.018 + 6.7, 4);
+        const crag = 1.0 - Math.abs(fbm2D(x * 0.032 - 4.1, z * 0.032 + 2.9, 3) * 2.0 - 1.0);
+        const cliffRamp = smoothstep(0, 14.5, ct) * 28.0 + smoothstep(12, 46, ct) * 24.0;
+        const shelf = Math.sin(ct * 0.11 + strata * 2.0) * 1.6 * smoothstep(8, 22, ct);
+        crossY = (2.4 + cliffRamp + crag * 12.0 * smoothstep(4, 24, ct) + shelf) * (1.0 - finishFlat * 0.25);
+        // Keep basecamp lodge shoulder leveled nicely on the right edge at z = -2000
+        if (finishFlat > 0.01 && x > center + 8 && x < center + 30) {
+          const lodgeFlat = smoothstep(20, 8, Math.abs(x - (center + 18))) * finishFlat;
+          crossY = crossY * (1.0 - lodgeFlat * 0.88) + 2.6 * (lodgeFlat * 0.88);
+        }
+      }
+
+      const kicker = this.getKickerBoost(x, z);
+      const mogul = this.getMogulBump(x, z);
+      return pitchY + crossY + kicker + mogul;
+    }
+
+    // ===== ALPINE_PEAK: 4 distance biomes with steeper ICE CHUTE (1500..2000m) =====
+    const wrapped = d % 2000;
+    const iceChuteExtra = smoothstep(1480, 1580, wrapped) * (1.0 - smoothstep(1920, 1980, wrapped));
+    const baseSlope = -d * 0.395 - iceChuteExtra * 0.0; // Keep C0 continuous pitch; intensify rollovers
+    const rolloverWave =
+      Math.sin(d * 0.017) * (5.8 + iceChuteExtra * 2.4) +
+      Math.sin(d * 0.031 + 1.1) * (2.4 + iceChuteExtra * 1.2);
+    const pitchY = baseSlope + rolloverWave * startGentle * (1.0 - finishFlat * 0.72);
+
+    const halfW = this.getCorridorHalfWidth(z);
     const flankMask = smoothstep(12.0, 34.0, rawDist);
     const lateralWarp =
       (fbm2D(x * 0.011 + 4.3, z * 0.011 - 2.1, 4) - 0.5) * 38.0 +
@@ -489,26 +672,26 @@ export class TerrainSystem {
       valleyWall += Math.pow(cliffT, 1.22) * (16.0 + cliffNoise * 36.0);
     }
 
-    // Multi-octave ridged multifractal alpine crags, gullies & snow ledges on mountain flanks
     const ridgeA = 1.0 - Math.abs(fbm2D(x * 0.014 + 2.7, z * 0.014 - 5.3, 4) * 2.0 - 1.0);
     const ridgeB = 1.0 - Math.abs(fbm2D(x * 0.036 - 9.1, z * 0.036 + 3.8, 3) * 2.0 - 1.0);
     const cragHeight =
       (Math.pow(ridgeA, 1.6) * 34.0 + Math.pow(ridgeB, 1.5) * 12.0) *
       smoothstep(16.0, 62.0, rawDist);
 
-    // Subtle natural backcountry ridges, moguls, and wind ripples
     const macro = (fbm2D(x * 0.016, z * 0.016, 4) - 0.5) * 8.5;
     const micro = (fbm2D(x * 0.068 + 11.3, z * 0.068 - 4.7, 2) - 0.5) * 1.25;
     const corridorMask = smoothstep(0, halfW + 18, rawDist);
     const playableDamp = 0.22 + corridorMask * 0.78;
 
     const kicker = this.getKickerBoost(x, z);
+    const mogul = this.getMogulBump(x, z);
+    const rough =
+      (macro * playableDamp + micro * (0.36 + corridorMask * 0.64)) *
+      (1.0 - startFlat * 0.7) *
+      (1.0 - finishFlat * 0.78);
 
-    // Flatten the very starting platform gently
-    const startFlat = 1.0 - smoothstep(0, 26, d);
-    const rough = (macro * playableDamp + micro * (0.36 + corridorMask * 0.64)) * (1.0 - startFlat * 0.7);
-
-    return pitchY + valleyWall + cragHeight + rough + kicker;
+    const wallScale = rawDist < 28 ? (1.0 - finishFlat * 0.85) : 1.0;
+    return pitchY + (valleyWall + cragHeight) * wallScale + rough + kicker + mogul;
   }
 
   /**
@@ -542,6 +725,8 @@ export class TerrainSystem {
     for (let i = 0; i < CHUNK_POOL_SIZE; i++) {
       const geo = new THREE.PlaneGeometry(CHUNK_WIDTH, CHUNK_LENGTH, SEG_X, SEG_Z);
       geo.rotateX(-Math.PI / 2);
+      const vCount = geo.attributes.position.count;
+      geo.setAttribute('aSurface', new THREE.BufferAttribute(new Float32Array(vCount), 1));
       const mesh = new THREE.Mesh(geo, this.terrainMat);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -706,6 +891,417 @@ export class TerrainSystem {
     this.scene.add(this.distantMountains);
   }
 
+  _initGlacierLandmarks() {
+    this.glacierGroup = new THREE.Group();
+    this.glacierGroup.visible = this.mapId === 'GLACIER_RIVER';
+    this.scene.add(this.glacierGroup);
+
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: '#C8F2FF',
+      emissive: '#3AA8C8',
+      emissiveIntensity: 0.25,
+      roughness: 0.16,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.88
+    });
+    const timberMat = new THREE.MeshStandardMaterial({
+      color: '#5C3B24',
+      roughness: 0.88,
+      metalness: 0.04
+    });
+    const timberDarkMat = new THREE.MeshStandardMaterial({
+      color: '#3A2517',
+      roughness: 0.92
+    });
+    const cableMat = new THREE.MeshStandardMaterial({
+      color: '#2A2F38',
+      roughness: 0.55,
+      metalness: 0.45
+    });
+    const rockTex = createRockTextures();
+    const archRockMat = new THREE.MeshStandardMaterial({
+      color: '#39414E',
+      roughness: 0.9,
+      metalness: 0.05,
+      bumpMap: rockTex.bumpMap || undefined,
+      bumpScale: 0.14
+    });
+    const snowCapMat = new THREE.MeshStandardMaterial({
+      color: '#EAF3FC',
+      roughness: 0.72
+    });
+
+    // 1. 4 Semi-frozen Waterfalls cascading down towering canyon cliffs
+    this.waterfalls = [];
+    const fallGeo = new THREE.PlaneGeometry(11.5, 42, 6, 12);
+    const icicleGeo = new THREE.ConeGeometry(0.45, 5.2, 6);
+    icicleGeo.rotateX(Math.PI);
+    const moundGeo = new THREE.SphereGeometry(5.5, 10, 7);
+    moundGeo.scale(1.3, 0.34, 1.15);
+    const mistGeo = new THREE.PlaneGeometry(18, 13);
+
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const curtain = new THREE.Mesh(fallGeo, this.waterfallMat);
+      curtain.position.set(0, 20, 0);
+      curtain.renderOrder = 3;
+      grp.add(curtain);
+
+      // Frozen cyan icicle spears along the top lip & sides
+      for (let k = -3; k <= 3; k++) {
+        const ic = new THREE.Mesh(icicleGeo, iceMat);
+        const s = 0.7 + hash1(i * 19 + k + 10) * 0.95;
+        ic.scale.set(0.65 + hash1(k * 7 + i) * 0.5, s, 0.65 + hash1(k * 7 + i) * 0.5);
+        ic.position.set(k * 1.55, 39.2 - s * 1.8, 0.45);
+        grp.add(ic);
+      }
+
+      // Frozen splash mound at river edge
+      const mound = new THREE.Mesh(moundGeo, iceMat);
+      mound.position.set(0, 0.35, 1.2);
+      grp.add(mound);
+
+      // Soft bottom spray mist
+      const mist = new THREE.Mesh(mistGeo, this.mistMat);
+      mist.position.set(0, 4.8, 2.2);
+      mist.renderOrder = 4;
+      grp.add(mist);
+
+      grp.frustumCulled = false;
+      this.glacierGroup.add(grp);
+      this.waterfalls.push({ group: grp, mist, slotIdx: -1 });
+    }
+
+    // 2. 2 Wooden Suspension Bridges spanning high across the canyon gorge
+    this.bridges = [];
+    const spanW = 46;
+    const deckSegs = 24;
+    const plankGeo = new THREE.BoxGeometry(1.45, 0.24, 3.8);
+    const towerGeo = new THREE.BoxGeometry(1.0, 12.5, 1.0);
+    const beamGeo = new THREE.BoxGeometry(1.1, 0.85, 5.4);
+    const ropeGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 5);
+
+    for (let b = 0; b < 2; b++) {
+      const grp = new THREE.Group();
+      const lTowerA = new THREE.Mesh(towerGeo, timberDarkMat);
+      lTowerA.position.set(-spanW * 0.5, 3.8, -2.0);
+      const lTowerB = lTowerA.clone();
+      lTowerB.position.z = 2.0;
+      const lCross = new THREE.Mesh(beamGeo, timberMat);
+      lCross.position.set(-spanW * 0.5, 9.2, 0);
+
+      const rTowerA = lTowerA.clone();
+      rTowerA.position.x = spanW * 0.5;
+      const rTowerB = lTowerB.clone();
+      rTowerB.position.x = spanW * 0.5;
+      const rCross = lCross.clone();
+      rCross.position.x = spanW * 0.5;
+      grp.add(lTowerA, lTowerB, lCross, rTowerA, rTowerB, rCross);
+
+      // Gently sagging wooden plank deck
+      for (let i = 0; i <= deckSegs; i++) {
+        const t = i / deckSegs;
+        const x = (t - 0.5) * spanW;
+        const sag = -Math.sin(t * Math.PI) * 1.4;
+        const plank = new THREE.Mesh(plankGeo, i % 2 === 0 ? timberMat : timberDarkMat);
+        plank.position.set(x, sag, 0);
+        grp.add(plank);
+      }
+
+      // Main catenary suspension cables & vertical suspenders on front/back edges
+      for (const zSide of [-1.95, 1.95]) {
+        const pts = [];
+        for (let i = 0; i <= 16; i++) {
+          const t = i / 16;
+          const x = (t - 0.5) * spanW;
+          const y = 9.2 - Math.sin(t * Math.PI) * 6.4;
+          pts.push(new THREE.Vector3(x, y, zSide));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.12, 6, false), cableMat);
+        grp.add(cable);
+
+        for (let i = 2; i <= 14; i += 2) {
+          const t = i / 16;
+          const x = (t - 0.5) * spanW;
+          const topY = 9.2 - Math.sin(t * Math.PI) * 6.4;
+          const botY = -Math.sin(t * Math.PI) * 1.4;
+          const len = Math.max(0.5, topY - botY);
+          const rope = new THREE.Mesh(ropeGeo, cableMat);
+          rope.scale.set(1, len, 1);
+          rope.position.set(x, (topY + botY) * 0.5, zSide);
+          grp.add(rope);
+        }
+      }
+
+      grp.frustumCulled = false;
+      this.glacierGroup.add(grp);
+      this.bridges.push({ group: grp, slotIdx: -1 });
+    }
+
+    // 3. 2 Natural Rock Arches spanning high over the frozen river
+    this.rockArches = [];
+    const segGeo = new THREE.DodecahedronGeometry(3.6, 1);
+    const capGeo = new THREE.DodecahedronGeometry(3.1, 0);
+    for (let a = 0; a < 2; a++) {
+      const grp = new THREE.Group();
+      const archSegs = 13;
+      const archRx = 22.5;
+      const archRy = 14.5;
+      for (let i = 0; i <= archSegs; i++) {
+        const ang = (i / archSegs) * Math.PI;
+        const x = Math.cos(ang) * archRx;
+        const y = Math.sin(ang) * archRy;
+        const stone = new THREE.Mesh(segGeo, archRockMat);
+        stone.position.set(x, y, (hash1(i * 11 + a * 7) - 0.5) * 1.8);
+        const s = 0.85 + Math.abs(Math.cos(ang)) * 0.45;
+        stone.scale.set(s * 1.15, s * 0.92, 1.3 + hash1(i * 5) * 0.5);
+        stone.rotation.set(hash1(i) * 0.5, hash1(i * 3) * 0.8, ang * 0.6);
+        grp.add(stone);
+
+        if (y > 4.5) {
+          const cap = new THREE.Mesh(capGeo, snowCapMat);
+          cap.position.set(x, y + 2.35, stone.position.z);
+          cap.scale.set(s * 1.05, 0.34, 1.18);
+          grp.add(cap);
+        }
+        if (y > 8.5 && i % 2 === 0) {
+          const ic = new THREE.Mesh(icicleGeo, iceMat);
+          ic.scale.set(0.75, 0.65 + hash1(i * 17) * 0.4, 0.75);
+          ic.position.set(x, y - 3.6, stone.position.z + 0.4);
+          grp.add(ic);
+        }
+      }
+      grp.frustumCulled = false;
+      this.glacierGroup.add(grp);
+      this.rockArches.push({ group: grp, slotIdx: -1 });
+    }
+  }
+
+  _initFinishBasecamp() {
+    this.finishGroup = new THREE.Group();
+    this.finishZ = -2000;
+    this.finishCenterX = this.getCourseCenter(this.finishZ);
+    this.finishGroup.position.set(
+      this.finishCenterX,
+      this.getHeight(this.finishCenterX, this.finishZ),
+      this.finishZ
+    );
+
+    const timberMat = new THREE.MeshStandardMaterial({ color: '#5A3820', roughness: 0.85 });
+    const darkLogMat = new THREE.MeshStandardMaterial({ color: '#382214', roughness: 0.92 });
+    const roofSnowMat = new THREE.MeshStandardMaterial({ color: '#EEF5FC', roughness: 0.72 });
+    const warmWindowMat = new THREE.MeshStandardMaterial({
+      color: '#FFD27D',
+      emissive: '#FF9A3C',
+      emissiveIntensity: 1.65,
+      roughness: 0.25
+    });
+    const bannerAccentMat = new THREE.MeshStandardMaterial({
+      color: '#D94E28',
+      emissive: '#9E2E14',
+      emissiveIntensity: 0.35,
+      side: THREE.DoubleSide
+    });
+
+    // Twin massive timber finish arch (24m wide, 9.6m tall)
+    const archSpan = 12.0;
+    const postGeo = new THREE.CylinderGeometry(0.42, 0.56, 11.2, 8);
+    const lPost = new THREE.Mesh(postGeo, timberMat);
+    lPost.position.set(-archSpan, 4.8, 0);
+    lPost.castShadow = true;
+    const rPost = lPost.clone();
+    rPost.position.x = archSpan;
+    this.finishGroup.add(lPost, rPost);
+
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(archSpan * 2 + 3.2, 0.88, 0.92), darkLogMat);
+    crossBeam.position.set(0, 9.6, 0);
+    crossBeam.castShadow = true;
+    this.finishGroup.add(crossBeam);
+
+    // Canvas banner reading BASECAMP · 2000M (fallback solid banner in Node)
+    let bannerMat = bannerAccentMat;
+    if (typeof document !== 'undefined') {
+      const bc = document.createElement('canvas');
+      bc.width = 512;
+      bc.height = 128;
+      const bCtx = bc.getContext('2d');
+      if (bCtx) {
+        bCtx.fillStyle = '#B8391E';
+        bCtx.fillRect(0, 0, 512, 128);
+        bCtx.strokeStyle = '#FFD166';
+        bCtx.lineWidth = 6;
+        bCtx.strokeRect(8, 8, 496, 112);
+        bCtx.fillStyle = '#FFF8EE';
+        bCtx.font = 'bold 46px sans-serif';
+        bCtx.textAlign = 'center';
+        bCtx.textBaseline = 'middle';
+        bCtx.fillText('BASECAMP · 2,000M', 256, 66);
+        const tex = new THREE.CanvasTexture(bc);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        bannerMat = new THREE.MeshStandardMaterial({
+          map: tex,
+          emissive: '#4D1A0E',
+          emissiveIntensity: 0.35,
+          side: THREE.DoubleSide
+        });
+      }
+    }
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(16.0, 2.3), bannerMat);
+    banner.position.set(0, 8.15, 0.52);
+    this.finishGroup.add(banner);
+    const bannerBack = banner.clone();
+    bannerBack.position.z = -0.52;
+    bannerBack.rotation.y = Math.PI;
+    this.finishGroup.add(bannerBack);
+
+    // Warm hanging lanterns along crossbeam
+    const lanternGeo = new THREE.SphereGeometry(0.32, 8, 8);
+    for (const lx of [-8.2, -4.1, 4.1, 8.2]) {
+      const lantern = new THREE.Mesh(lanternGeo, warmWindowMat);
+      lantern.position.set(lx, 8.95, 0);
+      this.finishGroup.add(lantern);
+    }
+
+    // Waving finish flags above posts
+    const flagGeo = new THREE.BoxGeometry(2.4, 1.0, 0.08);
+    this.finishFlags = [];
+    for (const side of [-1, 1]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.0, 6), darkLogMat);
+      pole.position.set(side * archSpan, 11.4, 0);
+      const flag = new THREE.Mesh(flagGeo, bannerAccentMat);
+      flag.position.set(side * 1.15, 1.0, 0);
+      pole.add(flag);
+      this.finishGroup.add(pole);
+      this.finishFlags.push(flag);
+    }
+
+    // Cozy A-frame Mountain Basecamp Lodge on right shoulder
+    const lodge = new THREE.Group();
+    const lodgeX = 18.0;
+    const lodgeBaseY = this.getHeight(this.finishCenterX + lodgeX, this.finishZ - 6) - this.finishGroup.position.y;
+    lodge.position.set(lodgeX, Math.max(-0.2, lodgeBaseY), -6);
+
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(10.5, 5.2, 8.2), timberMat);
+    wall.position.set(0, 2.2, 0);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    lodge.add(wall);
+
+    // Pitched snow-covered A-frame roof
+    const roofGeo = new THREE.ConeGeometry(8.4, 6.2, 4);
+    roofGeo.rotateY(Math.PI * 0.25);
+    roofGeo.scale(1.05, 1.0, 0.92);
+    const roof = new THREE.Mesh(roofGeo, roofSnowMat);
+    roof.position.set(0, 7.6, 0);
+    roof.castShadow = true;
+    lodge.add(roof);
+
+    // Stone chimney
+    const chimney = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 4.0, 1.2),
+      new THREE.MeshStandardMaterial({ color: '#454D5A', roughness: 0.92 })
+    );
+    chimney.position.set(3.2, 8.2, -1.8);
+    lodge.add(chimney);
+
+    // Warm glowing front windows & wooden porch
+    for (const wx of [-2.8, 0, 2.8]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 2.0), warmWindowMat);
+      win.position.set(wx, 2.6, 4.14);
+      lodge.add(win);
+    }
+    const porch = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.45, 2.8), darkLogMat);
+    porch.position.set(0, 0.1, 5.2);
+    lodge.add(porch);
+
+    // Single lightweight warm PointLight for cozy alpine lodge ambiance
+    const glow = new THREE.PointLight('#FFB466', 3.4, 38, 1.4);
+    glow.position.set(-4.5, 4.2, 5.8);
+    lodge.add(glow);
+
+    this.finishGroup.add(lodge);
+    this.finishGroup.frustumCulled = false;
+    this.scene.add(this.finishGroup);
+  }
+
+  _updateGlacierLandmarks(skierZ, elapsedTime) {
+    if (!this.glacierGroup) return;
+    const active = this.mapId === 'GLACIER_RIVER';
+    this.glacierGroup.visible = active;
+    if (!active) return;
+
+    const dNow = Math.max(0, -skierZ);
+
+    // 4 pooling semi-frozen waterfalls alternating left & right canyon walls
+    const wfSpacing = 215;
+    const firstWf = Math.max(0, Math.floor((dNow - 90) / wfSpacing));
+    for (let i = 0; i < this.waterfalls.length; i++) {
+      const wf = this.waterfalls[i];
+      const slot = firstWf + i;
+      if (wf.slotIdx !== slot) {
+        wf.slotIdx = slot;
+        const wz = -(115 + slot * wfSpacing);
+        const side = slot % 2 === 0 ? -1 : 1;
+        const cX = this.getCourseCenter(wz);
+        const bankX = cX + side * (this.getRiverHalfWidth(wz) + 12.0);
+        const baseY = this.getHeight(cX + side * this.getRiverHalfWidth(wz), wz) - 0.5;
+        wf.group.position.set(bankX, baseY, wz);
+        wf.group.rotation.y = side < 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+      }
+      wf.mist.material = this.mistMat;
+      const pulse = 0.92 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.1;
+      wf.mist.scale.set(pulse, pulse, 1);
+    }
+
+    // 2 pooling wooden suspension bridges high across the gorge
+    const brSpacing = 460;
+    const firstBr = Math.max(0, Math.floor((dNow - 100) / brSpacing));
+    for (let i = 0; i < this.bridges.length; i++) {
+      const br = this.bridges[i];
+      const slot = firstBr + i;
+      if (br.slotIdx !== slot) {
+        br.slotIdx = slot;
+        const bz = -(195 + slot * brSpacing);
+        const cX = this.getCourseCenter(bz);
+        const riverY = this.getHeight(cX, bz);
+        br.group.position.set(cX, riverY + 14.5 + (slot % 2) * 2.2, bz);
+        br.group.rotation.y = (hash1(slot * 17 + 3) - 0.5) * 0.18;
+      }
+    }
+
+    // 2 pooling natural rock arches spanning over the river
+    const arSpacing = 620;
+    const firstAr = Math.max(0, Math.floor((dNow - 110) / arSpacing));
+    for (let i = 0; i < this.rockArches.length; i++) {
+      const ar = this.rockArches[i];
+      const slot = firstAr + i;
+      if (ar.slotIdx !== slot) {
+        ar.slotIdx = slot;
+        const az = -(340 + slot * arSpacing);
+        const cX = this.getCourseCenter(az);
+        const riverY = this.getHeight(cX, az);
+        ar.group.position.set(cX, riverY - 0.8, az);
+        ar.group.rotation.y = (hash1(slot * 23 + 11) - 0.5) * 0.22;
+      }
+    }
+
+    if (this.waterfallMat?.uniforms?.uTime) {
+      this.waterfallMat.uniforms.uTime.value = elapsedTime;
+    }
+  }
+
+  _updateFinishBasecamp(elapsedTime) {
+    if (!this.finishGroup) return;
+    const cX = this.getCourseCenter(this.finishZ);
+    const gY = this.getHeight(cX, this.finishZ);
+    this.finishGroup.position.set(cX, gY, this.finishZ);
+    for (let i = 0; i < this.finishFlags.length; i++) {
+      this.finishFlags[i].rotation.y = Math.sin(elapsedTime * 4.8 + i * 1.4) * 0.22;
+    }
+  }
+
   _buildChunk(chunk, chunkIdx) {
     chunk.chunkIdx = chunkIdx;
     const maxZ = -chunkIdx * CHUNK_LENGTH + CHUNK_LENGTH * 0.5; // uphill edge
@@ -720,6 +1316,7 @@ export class TerrainSystem {
 
     const pos = chunk.geo.attributes.position;
     const norm = chunk.geo.attributes.normal;
+    const surf = chunk.geo.attributes.aSurface;
     for (let i = 0; i < pos.count; i++) {
       const worldX = pos.getX(i) + centerX;
       const worldZ = pos.getZ(i) + midZ;
@@ -727,39 +1324,59 @@ export class TerrainSystem {
       pos.setY(i, h);
       this.getNormal(worldX, worldZ, this._tmpVec);
       norm.setXYZ(i, this._tmpVec.x, this._tmpVec.y, this._tmpVec.z);
+      if (surf) {
+        surf.setX(i, this.getSurfaceMask(worldX, worldZ));
+      }
     }
     pos.needsUpdate = true;
     norm.needsUpdate = true;
+    if (surf) surf.needsUpdate = true;
 
     // Deterministic trees & boulders for this chunk
     chunk.trees.length = 0;
     chunk.boulders.length = 0;
     chunk.obstacles.length = 0;
 
-    // Target dense alpine pine forest scaled by preset.treeDensity
-    const treeDens = this.preset?.treeDensity ?? 1.0;
+    const midD = Math.max(0, -midZ);
+    const isGlacier = this.mapId === 'GLACIER_RIVER';
+    const activeBiome = isGlacier ? GLACIER_RIVER_PRESET : this.getBiomeAtDistance(midD).biome;
+
+    // Target dense alpine pine forest scaled by biome/map treeDensity (kept lean in canyon for 60fps)
+    const treeDens = (activeBiome?.treeDensity ?? 1.0) * (isGlacier ? 0.42 : 1.0);
     const treeAttempts = Math.round((chunkIdx < 0 ? 280 : 540) * treeDens);
     for (let i = 0; i < treeAttempts; i++) {
       const s = chunkIdx * 10000 + i * 31;
       const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
       const d = -rz;
 
+      // Clear finish lodge plaza around 2,000m
+      if (d > 1945 && d < 2048) continue;
+
       const courseC = this.getCourseCenter(rz);
       const halfW = this.getCorridorHalfWidth(rz);
       const safeX = this.getSafePathX(rz);
+      const riverHW = isGlacier ? this.getRiverHalfWidth(rz) : 0;
 
-      // Rich alpine forest lining the sweeping valley flanks (never blocking the center run)
+      // Rich alpine forest lining the sweeping valley flanks / canyon banks & upper rims
       const side = hash1(s + 4) < 0.5 ? -1 : 1;
-      const minEdge = d < 80 ? (halfW + 10.0) : 13.5;
-      const maxEdge = halfW * 2.85 + 50.0;
+      const minEdge = isGlacier
+        ? (riverHW + 3.2)
+        : (d < 80 ? (halfW + 10.0) : 13.5);
+      const maxEdge = isGlacier
+        ? (riverHW + 58.0)
+        : (halfW * 2.85 + 50.0);
       const flankDist = minEdge + Math.pow(hash1(s + 5), 0.78) * Math.max(22.0, maxEdge - minEdge);
       const rx = courseC + side * flankDist;
 
-      // HARD GUARD 1: Spawn zone (z = 0 .. -80m) completely clear inside halfW + 10m
-      if (d >= 0 && d < 80 && Math.abs(rx - courseC) < halfW + 10.0) continue;
-      // HARD GUARD 2: Central downhill corridor (>= 26m wide) completely clear everywhere
-      if (Math.abs(rx - courseC) < 13.0) continue;
-      if (Math.abs(rx - safeX) < 10.0) continue;
+      // HARD GUARD 1: Spawn zone (z = 0 .. -80m) completely clear inside safe width
+      if (d >= 0 && d < 80 && Math.abs(rx - courseC) < (isGlacier ? riverHW + 6.0 : halfW + 10.0)) continue;
+      // HARD GUARD 2: Central downhill river/corridor completely clear everywhere
+      if (isGlacier) {
+        if (Math.abs(rx - courseC) < riverHW + 2.8) continue;
+      } else {
+        if (Math.abs(rx - courseC) < 13.0) continue;
+        if (Math.abs(rx - safeX) < 10.0) continue;
+      }
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
       // Avoid planting trees inside checkpoint gates
@@ -769,11 +1386,10 @@ export class TerrainSystem {
       }
 
       this.getNormal(rx, rz, this._tmpVec);
-      if (this._tmpVec.y < 0.65) continue; // Keep pines firmly grounded on skiable/forested slopes
+      if (this._tmpVec.y < (isGlacier ? 0.56 : 0.65)) continue;
 
       const ry = this.getHeight(rx, rz);
       const distFromCenter = Math.abs(rx - courseC);
-      // Keep trees near the corridor modest (0.62-0.92); tall majestic pines further up slopes
       const scale = distFromCenter < 24.0
         ? 0.62 + hash1(s + 6) * 0.30
         : 0.92 + hash1(s + 6) * 0.58;
@@ -817,27 +1433,31 @@ export class TerrainSystem {
       }
     }
 
-    // Alpine granite boulders scaled by preset.boulderDensity (never inside central corridor)
-    const boulderDens = this.preset?.boulderDensity ?? 1.0;
+    // Alpine granite boulders scaled by biome/map boulderDensity (never inside river/corridor)
+    const boulderDens = activeBiome?.boulderDensity ?? 1.0;
     const boulderAttempts = Math.round((chunkIdx < 0 ? 18 : 34) * boulderDens);
     for (let i = 0; i < boulderAttempts; i++) {
       const s = chunkIdx * 10000 + 5000 + i * 37;
       const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
       const d = -rz;
 
+      if (d > 1945 && d < 2048) continue;
+
       const courseC = this.getCourseCenter(rz);
       const halfW = this.getCorridorHalfWidth(rz);
+      const riverHW = isGlacier ? this.getRiverHalfWidth(rz) : 0;
       const side = hash1(s + 4) < 0.5 ? -1 : 1;
-      const minB = d < 80 ? (halfW + 12.0) : 14.0;
-      const rx = courseC + side * (minB + hash1(s + 5) * (halfW * 1.65));
+      const minB = isGlacier ? (riverHW + 2.5) : (d < 80 ? (halfW + 12.0) : 14.0);
+      const rx = courseC + side * (minB + hash1(s + 5) * (isGlacier ? 18.0 : halfW * 1.65));
 
-      // HARD GUARD: Spawn zone & >= 26m central corridor completely clear of boulders
-      if (d >= 0 && d < 80 && Math.abs(rx - courseC) < halfW + 10.0) continue;
-      if (Math.abs(rx - courseC) < 13.0) continue;
+      if (d >= 0 && d < 80 && Math.abs(rx - courseC) < (isGlacier ? riverHW + 6.0 : halfW + 10.0)) continue;
+      if (isGlacier) {
+        if (Math.abs(rx - courseC) < riverHW + 1.8) continue;
+      } else if (Math.abs(rx - courseC) < 13.0) continue;
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
       this.getNormal(rx, rz, this._tmpVec);
-      if (this._tmpVec.y < 0.74) continue; // Firmly seated on gentle/mid slopes only
+      if (this._tmpVec.y < (isGlacier ? 0.62 : 0.74)) continue;
 
       const ry = this.getHeight(rx, rz);
       const scale = Math.abs(rx - courseC) < 24.0
@@ -877,6 +1497,13 @@ export class TerrainSystem {
       const gateIdx = firstGateIdx + i;
       const dist = gateIdx * GATE_INTERVAL;
       const gz = -dist;
+
+      // Skip placing orange gate directly on top of the 2,000m Basecamp arch
+      if (dist === 2000) {
+        slot.gateIndex = gateIdx;
+        slot.group.visible = false;
+        continue;
+      }
 
       if (slot.gateIndex !== gateIdx) {
         slot.gateIndex = gateIdx;
@@ -950,7 +1577,6 @@ export class TerrainSystem {
       const neededSet = new Set();
       for (let i = minNeeded; i <= maxNeeded; i++) neededSet.add(i);
 
-      // Find reusable chunks outside needed range
       const reusable = [];
       for (const chunk of this.chunks) {
         if (chunk.chunkIdx === null || !neededSet.has(chunk.chunkIdx)) {
@@ -968,11 +1594,11 @@ export class TerrainSystem {
       }
     }
 
-    // Update LOD tree splits smoothly as skier moves
     this._rebuildInstances(skierX, skierZ);
     this._updateCheckpointGates(skierZ);
+    this._updateGlacierLandmarks(skierZ, elapsedTime);
+    this._updateFinishBasecamp(elapsedTime);
 
-    // Subtle wind flutter on checkpoint flags
     for (const gate of this.gatePool) {
       if (!gate.group.visible) continue;
       const flutter = Math.sin(elapsedTime * 5.6 + gate.gateIndex) * 0.16;
@@ -980,7 +1606,6 @@ export class TerrainSystem {
       gate.rightFlag.rotation.y = Math.PI - flutter;
     }
 
-    // Update mist, terrain & pine wind-sway shader time
     this.mistMat.uniforms.uTime.value = elapsedTime;
     this.terrainMat.userData.uniforms.uWlTime.value = elapsedTime;
     if (this.pineMat?.userData?.uniforms) {
@@ -997,14 +1622,10 @@ export class TerrainSystem {
       band.mesh.rotation.y = Math.sin(elapsedTime * 0.08 + band.seed) * 0.18;
     }
 
-    // Follow skier with distant mountain ring (subtle vertical offset so horizon feels vast)
     const baseGround = this.getHeight(skierX, skierZ);
     this.distantMountains.position.set(skierX, baseGround - 55, skierZ);
   }
 
-  /**
-   * Returns active obstacles overlapping [z - range, z + range] for zero-overhead collision/near-miss.
-   */
   getObstaclesNear(z, range = 22) {
     const out = [];
     const lo = z - range;
@@ -1041,6 +1662,9 @@ export class TerrainSystem {
       chunk.chunkIdx = null;
     }
     for (const g of this.gatePool) g.gateIndex = -1;
+    if (this.waterfalls) this.waterfalls.forEach((w) => { w.slotIdx = -1; });
+    if (this.bridges) this.bridges.forEach((b) => { b.slotIdx = -1; });
+    if (this.rockArches) this.rockArches.forEach((a) => { a.slotIdx = -1; });
     this.update(0, 0, true, 0);
   }
 }

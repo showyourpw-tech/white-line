@@ -4,6 +4,8 @@ export class UIController {
 
     this.titleScreen = document.getElementById('title-screen');
     this.titlePreset = document.getElementById('title-preset');
+    this.mapAlpineBtn = document.getElementById('map-alpine-btn');
+    this.mapGlacierBtn = document.getElementById('map-glacier-btn');
     this.playBtn = document.getElementById('play-btn');
     this.titleBearBtn = document.getElementById('title-bear-btn');
     this.titleHelpBtn = document.getElementById('title-help-btn');
@@ -11,6 +13,8 @@ export class UIController {
     this.hud = document.getElementById('hud');
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudDist = document.getElementById('hud-dist');
+    this.hudGoalLabel = document.getElementById('hud-goal-label');
+    this.hudGoalFill = document.getElementById('hud-goal-fill');
     this.hudPb = document.getElementById('hud-pb');
     this.hudPreset = document.getElementById('hud-preset');
     this.hudCam = document.getElementById('hud-cam');
@@ -48,6 +52,16 @@ export class UIController {
     this.controlsModal = document.getElementById('controls-modal');
     this.controlsCloseBtn = document.getElementById('controls-close-btn');
     this.controlsDoneBtn = document.getElementById('controls-done-btn');
+
+    this.finishScreen = document.getElementById('finish-screen');
+    this.finishNewPb = document.getElementById('finish-new-pb');
+    this.finishMapName = document.getElementById('finish-map-name');
+    this.finishScore = document.getElementById('finish-score');
+    this.finishSpeed = document.getElementById('finish-speed');
+    this.finishCombo = document.getElementById('finish-combo');
+    this.finishTime = document.getElementById('finish-time');
+    this.finishReplayBtn = document.getElementById('finish-replay-btn');
+    this.finishEndlessBtn = document.getElementById('finish-endless-btn');
 
     this.crashScreen = document.getElementById('crash-screen');
     this.crashReason = document.getElementById('crash-reason');
@@ -92,6 +106,7 @@ export class UIController {
     this._lastCombo = -1;
     this._lastScore = -1;
     this._lastBearDist = -1;
+    this._lastGoalLabel = '';
     this._lastActiveMode = 'TITLE';
     this._modalOpen = false;
     this._runHintTimer = null;
@@ -126,6 +141,31 @@ export class UIController {
       this.closeControlsModal();
       this.handlers.onPlay?.();
     });
+
+    [this.mapAlpineBtn, this.mapGlacierBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onSelectMap?.(btn.dataset.map);
+      });
+    });
+
+    if (this.finishReplayBtn) {
+      this.finishReplayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onRestart?.();
+      });
+    }
+
+    if (this.finishEndlessBtn) {
+      this.finishEndlessBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onContinueEndless?.();
+      });
+    }
 
     if (this.titlePreset) {
       this.titlePreset.addEventListener('click', (e) => {
@@ -462,6 +502,9 @@ export class UIController {
     this.hud.classList.toggle('visible', mode === 'PLAYING');
     this.pauseScreen.classList.toggle('visible', mode === 'PAUSED');
     this.crashScreen.classList.toggle('visible', mode === 'CRASHED');
+    if (this.finishScreen) {
+      this.finishScreen.classList.toggle('visible', mode === 'FINISHED');
+    }
     if (this.isTouchDevice) {
       this.mobileControls.classList.toggle('visible', mode === 'PLAYING');
     } else {
@@ -487,6 +530,18 @@ export class UIController {
         this.bearDangerOverlay.style.opacity = '0';
         this.bearDangerOverlay.classList.remove('active');
       }
+    }
+  }
+
+  setSelectedMap(mapId) {
+    const isGlacier = mapId === 'GLACIER_RIVER';
+    if (this.mapAlpineBtn) {
+      this.mapAlpineBtn.classList.toggle('active', !isGlacier);
+      this.mapAlpineBtn.setAttribute('aria-checked', !isGlacier ? 'true' : 'false');
+    }
+    if (this.mapGlacierBtn) {
+      this.mapGlacierBtn.classList.toggle('active', isGlacier);
+      this.mapGlacierBtn.setAttribute('aria-checked', isGlacier ? 'true' : 'false');
     }
   }
 
@@ -524,6 +579,16 @@ export class UIController {
     this.hudCallout.classList.remove('show');
     void this.hudCallout.offsetWidth;
     this.hudCallout.classList.add('show');
+  }
+
+  showFinish({ mapName = 'ALPINE PEAK', score = 0, topSpeed = 0, maxCombo = 1, newPb = false, runTime = 0 } = {}) {
+    if (this.finishMapName) this.finishMapName.textContent = mapName;
+    if (this.finishScore) this.finishScore.textContent = Math.round(score || 0);
+    if (this.finishSpeed) this.finishSpeed.textContent = Math.round(topSpeed || 0);
+    if (this.finishCombo) this.finishCombo.textContent = `x${maxCombo}`;
+    if (this.finishTime) this.finishTime.textContent = `${(runTime || 0).toFixed(1)}S`;
+    if (this.finishNewPb) this.finishNewPb.classList.toggle('show', Boolean(newPb));
+    this.setAppMode('FINISHED');
   }
 
   showCrash(dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) {
@@ -589,6 +654,16 @@ export class UIController {
     if (distInt !== this._lastDist) {
       this._lastDist = distInt;
       this.hudDist.textContent = distInt;
+    }
+
+    if (this.hudGoalFill && this.hudGoalLabel) {
+      const goalLabel = state.endlessMode ? 'ENDLESS' : '2,000M GOAL';
+      if (goalLabel !== this._lastGoalLabel) {
+        this._lastGoalLabel = goalLabel;
+        this.hudGoalLabel.textContent = goalLabel;
+      }
+      const prog = state.endlessMode ? 1.0 : Math.max(0, Math.min(1, state.distance / 2000));
+      this.hudGoalFill.style.transform = `scaleX(${prog.toFixed(3)})`;
     }
 
     const pbStr = `${Math.round(state.pb.bestDistance)}M \u00B7 ${Math.round(state.pb.bestSpeed)}KM/H`;
