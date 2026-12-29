@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inject } from '@vercel/analytics';
 import {
   STAGES,
   STAGE_BY_ID,
@@ -37,6 +38,7 @@ function getInitialPresetForStage(stageId) {
 }
 
 function init() {
+  inject();
   const canvas = document.getElementById('game-canvas');
 
   // Renderer: balanced ACES filmic golden hour
