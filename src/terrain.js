@@ -321,7 +321,7 @@ const HIGH_LOD_DIST_SQ = 165 * 165;
 const MAX_HIGH_TREES = 600;
 const MAX_LOW_TREES = 1300;
 const MAX_BOULDERS = 420;
-const GATE_INTERVAL = 250;
+const GATE_INTERVAL = 115;
 
 export class TerrainSystem {
   constructor(scene) {
@@ -783,43 +783,71 @@ export class TerrainSystem {
     this.scene.add(this.boulderMesh);
   }
 
+  getSlalomGateInfo(gateIdx) {
+    const dist = gateIdx * GATE_INTERVAL;
+    const gz = -dist;
+    const isRed = gateIdx % 2 === 1;
+    const side = isRed ? 1 : -1;
+    const offset = this.mapId === 'GLACIER_RIVER'
+      ? Math.min(3.5, this.getRiverHalfWidth(gz) * 0.36)
+      : Math.min(5.2, this.getCorridorHalfWidth(gz) * 0.22);
+    return {
+      gateIdx,
+      dist,
+      z: gz,
+      color: isRed ? 'RED' : 'BLUE',
+      centerX: this.getCourseCenter(gz) + side * offset,
+      halfSpan: 6.8
+    };
+  }
+
   _initCheckpointGates() {
     this.gates = [];
     this.gatePool = [];
-    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.2, 7);
-    poleGeo.translate(0, 2.6, 0);
-    const poleMat = new THREE.MeshStandardMaterial({
-      color: '#ff5a1f',
-      emissive: '#ff4212',
-      emissiveIntensity: 0.28,
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.0, 7);
+    poleGeo.translate(0, 2.5, 0);
+    this._redPoleMat = new THREE.MeshStandardMaterial({
+      color: '#ef3340',
+      emissive: '#b91c28',
+      emissiveIntensity: 0.30,
       roughness: 0.35
     });
-    const flagShape = new THREE.Shape();
-    flagShape.moveTo(0, 0);
-    flagShape.lineTo(1.75, 0.35);
-    flagShape.lineTo(0, 0.85);
-    flagShape.closePath();
-    const flagGeo = new THREE.ShapeGeometry(flagShape);
-    const flagMat = new THREE.MeshStandardMaterial({
-      color: '#ff692e',
-      emissive: '#ff4810',
-      emissiveIntensity: 0.24,
-      side: THREE.DoubleSide,
-      roughness: 0.55
+    this._bluePoleMat = new THREE.MeshStandardMaterial({
+      color: '#2589ff',
+      emissive: '#1359c2',
+      emissiveIntensity: 0.30,
+      roughness: 0.35
     });
 
-    for (let i = 0; i < 4; i++) {
+    const flagGeo = new THREE.PlaneGeometry(1.8, 0.85);
+    flagGeo.translate(0.9, 0, 0);
+    this._redFlagMat = new THREE.MeshStandardMaterial({
+      color: '#ff4252',
+      emissive: '#c81e2c',
+      emissiveIntensity: 0.28,
+      side: THREE.DoubleSide,
+      roughness: 0.5
+    });
+    this._blueFlagMat = new THREE.MeshStandardMaterial({
+      color: '#3b9eff',
+      emissive: '#1864d4',
+      emissiveIntensity: 0.28,
+      side: THREE.DoubleSide,
+      roughness: 0.5
+    });
+
+    for (let i = 0; i < 7; i++) {
       const group = new THREE.Group();
-      const leftPole = new THREE.Mesh(poleGeo, poleMat);
+      const leftPole = new THREE.Mesh(poleGeo, this._redPoleMat);
       leftPole.castShadow = true;
-      const rightPole = new THREE.Mesh(poleGeo, poleMat);
+      const rightPole = new THREE.Mesh(poleGeo, this._redPoleMat);
       rightPole.castShadow = true;
 
-      const leftFlag = new THREE.Mesh(flagGeo, flagMat);
+      const leftFlag = new THREE.Mesh(flagGeo, this._redFlagMat);
       leftFlag.position.set(0.08, 4.15, 0);
       leftPole.add(leftFlag);
 
-      const rightFlag = new THREE.Mesh(flagGeo, flagMat);
+      const rightFlag = new THREE.Mesh(flagGeo, this._redFlagMat);
       rightFlag.position.set(-0.08, 4.15, 0);
       rightFlag.rotation.y = Math.PI;
       rightPole.add(rightFlag);
@@ -834,9 +862,10 @@ export class TerrainSystem {
         leftFlag,
         rightFlag,
         gateIndex: -1,
+        color: 'RED',
         z: 0,
         centerX: 0,
-        halfSpan: 9.0
+        halfSpan: 6.8
       });
     }
   }
@@ -1379,10 +1408,13 @@ export class TerrainSystem {
       }
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
-      // Avoid planting trees inside checkpoint gates
-      const gateDist = Math.abs((d % GATE_INTERVAL));
-      if (d > 100 && (gateDist < 14 || gateDist > GATE_INTERVAL - 14) && Math.abs(rx - courseC) < 16) {
-        continue;
+      // Keep slalom gate openings completely clear of trees
+      const nearGateIdx = Math.round(d / GATE_INTERVAL);
+      if (nearGateIdx >= 1) {
+        const gInfo = this.getSlalomGateInfo(nearGateIdx);
+        if (Math.abs(d - gInfo.dist) < 12 && Math.abs(rx - gInfo.centerX) < gInfo.halfSpan + 3.5) {
+          continue;
+        }
       }
 
       this.getNormal(rx, rz, this._tmpVec);
@@ -1456,6 +1488,15 @@ export class TerrainSystem {
       } else if (Math.abs(rx - courseC) < 13.0) continue;
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
+      // Keep slalom gate openings completely clear of boulders
+      const nearGateIdx = Math.round(d / GATE_INTERVAL);
+      if (nearGateIdx >= 1) {
+        const gInfo = this.getSlalomGateInfo(nearGateIdx);
+        if (Math.abs(d - gInfo.dist) < 12 && Math.abs(rx - gInfo.centerX) < gInfo.halfSpan + 3.5) {
+          continue;
+        }
+      }
+
       this.getNormal(rx, rz, this._tmpVec);
       if (this._tmpVec.y < (isGlacier ? 0.62 : 0.74)) continue;
 
@@ -1491,15 +1532,14 @@ export class TerrainSystem {
   }
 
   _updateCheckpointGates(skierZ) {
-    const firstGateIdx = Math.max(1, Math.floor((-skierZ - 35) / GATE_INTERVAL) + 1);
+    const firstGateIdx = Math.max(1, Math.floor((-skierZ - 25) / GATE_INTERVAL) + 1);
     for (let i = 0; i < this.gatePool.length; i++) {
       const slot = this.gatePool[i];
       const gateIdx = firstGateIdx + i;
-      const dist = gateIdx * GATE_INTERVAL;
-      const gz = -dist;
+      const info = this.getSlalomGateInfo(gateIdx);
 
-      // Skip placing orange gate directly on top of the 2,000m Basecamp arch
-      if (dist === 2000) {
+      // Skip placing slalom gate directly inside the 2,000m Basecamp arch plaza
+      if (Math.abs(info.dist - 2000) < 28) {
         slot.gateIndex = gateIdx;
         slot.group.visible = false;
         continue;
@@ -1507,15 +1547,23 @@ export class TerrainSystem {
 
       if (slot.gateIndex !== gateIdx) {
         slot.gateIndex = gateIdx;
-        slot.z = gz;
-        slot.centerX = this.getCourseCenter(gz);
-        const span = 9.0;
-        slot.halfSpan = span;
+        slot.color = info.color;
+        slot.z = info.z;
+        slot.centerX = info.centerX;
+        slot.halfSpan = info.halfSpan;
 
-        const lx = slot.centerX - span;
-        const rx = slot.centerX + span;
-        slot.leftPole.position.set(lx, this.getHeight(lx, gz) - 0.25, gz);
-        slot.rightPole.position.set(rx, this.getHeight(rx, gz) - 0.25, gz);
+        const isRed = info.color === 'RED';
+        const poleMat = isRed ? this._redPoleMat : this._bluePoleMat;
+        const flagMat = isRed ? this._redFlagMat : this._blueFlagMat;
+        slot.leftPole.material = poleMat;
+        slot.rightPole.material = poleMat;
+        slot.leftFlag.material = flagMat;
+        slot.rightFlag.material = flagMat;
+
+        const lx = info.centerX - info.halfSpan;
+        const rx = info.centerX + info.halfSpan;
+        slot.leftPole.position.set(lx, this.getHeight(lx, info.z) - 0.25, info.z);
+        slot.rightPole.position.set(rx, this.getHeight(rx, info.z) - 0.25, info.z);
         slot.group.visible = true;
       }
     }

@@ -70,6 +70,25 @@ export class AudioEngine {
       this._carveGain.connect(this.masterGain);
       carveSrc.start();
 
+      // Continuous metallic ice-blade scrape loop (GLACIER RIVER / ICE CHUTE)
+      const iceSrc = this.ctx.createBufferSource();
+      iceSrc.buffer = this._whiteBuf;
+      iceSrc.loop = true;
+      this._iceHighpass = this.ctx.createBiquadFilter();
+      this._iceHighpass.type = 'highpass';
+      this._iceHighpass.frequency.value = 2600;
+      this._iceFilter = this.ctx.createBiquadFilter();
+      this._iceFilter.type = 'bandpass';
+      this._iceFilter.frequency.value = 3600;
+      this._iceFilter.Q.value = 5.2;
+      this._iceGain = this.ctx.createGain();
+      this._iceGain.gain.value = 0;
+      iceSrc.connect(this._iceHighpass);
+      this._iceHighpass.connect(this._iceFilter);
+      this._iceFilter.connect(this._iceGain);
+      this._iceGain.connect(this.masterGain);
+      iceSrc.start();
+
       // Continuous procedural grizzly bear growl (FM sawtooth + sub + pink-noise snarl)
       this._bearFilter = this.ctx.createBiquadFilter();
       this._bearFilter.type = 'lowpass';
@@ -118,6 +137,7 @@ export class AudioEngine {
       this._bearLfo.start();
       bearSnarlSrc.start();
 
+      this._nextHeartbeatTime = 0;
       this.unlocked = true;
     } catch {
       // Silently ignore environments without Web Audio
@@ -161,12 +181,31 @@ export class AudioEngine {
     return buf;
   }
 
+  _playHeartbeatPulse(startTime, peak = 0.25) {
+    const beat = (offset, amp) => {
+      const osc = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(76, startTime + offset);
+      osc.frequency.exponentialRampToValueAtTime(31, startTime + offset + 0.13);
+      bGain.gain.setValueAtTime(0.001, startTime + offset);
+      bGain.gain.linearRampToValueAtTime(amp, startTime + offset + 0.016);
+      bGain.gain.exponentialRampToValueAtTime(0.001, startTime + offset + 0.16);
+      osc.connect(bGain);
+      bGain.connect(this.masterGain);
+      osc.start(startTime + offset);
+      osc.stop(startTime + offset + 0.18);
+    };
+    beat(0.0, peak);
+    beat(0.15, peak * 0.68);
+  }
+
   update(state, isTitle, bearDanger = 0) {
     if (!this.unlocked || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
 
     if (this._bearGain) {
-      if (!isTitle && !state.crashed && bearDanger > 0.01) {
+      if (!isTitle && !state.crashed && !state.finished && bearDanger > 0.01) {
         this._bearGain.gain.setTargetAtTime(bearDanger * 0.34, now, 0.12);
         this._bearFilter.frequency.setTargetAtTime(240 + bearDanger * 280, now, 0.12);
         this._bearLfoDepth.gain.setTargetAtTime(10 + bearDanger * 14, now, 0.12);
@@ -175,43 +214,69 @@ export class AudioEngine {
       }
     }
 
+    // Accelerating lub-dub heartbeat as grizzly closes inside 15m (73 -> 166 BPM)
+    if (!isTitle && !state.crashed && !state.finished && bearDanger > 0.01) {
+      const interval = Math.max(0.36, 0.82 - bearDanger * 0.46);
+      if (now >= this._nextHeartbeatTime) {
+        if (!this.muted) {
+          this._playHeartbeatPulse(now, 0.12 + bearDanger * 0.30);
+        }
+        this._nextHeartbeatTime = now + interval;
+      }
+    } else {
+      this._nextHeartbeatTime = 0;
+    }
+
     if (isTitle) {
       // Soft atmospheric mountain breeze on start screen
       this._windFilter.frequency.setTargetAtTime(290, now, 0.25);
       this._windGain.gain.setTargetAtTime(0.08, now, 0.25);
       this._carveGain.gain.setTargetAtTime(0, now, 0.1);
+      if (this._iceGain) this._iceGain.gain.setTargetAtTime(0, now, 0.1);
       return;
     }
 
-    const speedRatio = Math.min(state.speedKmh / 145, 1.15);
+    const speedRatio = Math.min(state.speedKmh / 195, 1.12);
     if (state.crashed) {
       this._windFilter.frequency.setTargetAtTime(210, now, 0.15);
       this._windGain.gain.setTargetAtTime(0.06, now, 0.15);
       this._carveGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this._iceGain) this._iceGain.gain.setTargetAtTime(0, now, 0.08);
       return;
     }
 
     // Wind: airborne muffles down sharply for eerie hangtime hush; boost pitches wind higher!
     const boost = state.boostIntensity || 0;
-    const windFreq = (state.grounded ? 260 + speedRatio * 1080 : 210 + speedRatio * 110) + boost * 960;
-    const windVol = (state.grounded ? 0.07 + speedRatio * 0.36 : 0.035 + speedRatio * 0.09) + boost * 0.16;
+    const windFreq = (state.grounded ? 260 + speedRatio * 1450 : 210 + speedRatio * 140) + boost * 920;
+    const windVol = (state.grounded ? 0.07 + speedRatio * 0.38 : 0.035 + speedRatio * 0.09) + boost * 0.16;
     this._windFilter.frequency.setTargetAtTime(windFreq, now, state.grounded ? 0.08 : 0.14);
     this._windFilter.Q.setTargetAtTime(1.2 + boost * 1.35, now, 0.1);
     this._windGain.gain.setTargetAtTime(Math.min(0.75, windVol), now, 0.08);
 
-    // Snow carving scrape / crisp metallic ice-blade scrape on frozen river
+    // Distinct snow crunch vs crisp metallic ice-blade scrape crossfade
     if (state.grounded && state.speedKmh > 12) {
       const edge = Math.abs(state.edgeAngle);
       const slide = state.isSliding ? 1.0 : 0.0;
       const isIce = state.surface === 'ice';
-      const carveFreq = 820 + edge * 1450 + slide * 850 + speedRatio * 550 + (isIce ? 950 : 0);
-      const carveQ = 0.9 + edge * 1.45 + slide * 0.6 + (isIce ? 1.1 : 0);
-      const carveVol = Math.min(0.42, (0.045 + edge * 0.20 + slide * 0.22) * Math.min(state.speedKmh / 55, 1.1) * (isIce ? 0.95 : 1.0));
-      this._carveFilter.frequency.setTargetAtTime(carveFreq, now, 0.05);
-      this._carveFilter.Q.setTargetAtTime(carveQ, now, 0.06);
-      this._carveGain.gain.setTargetAtTime(carveVol, now, 0.05);
+      const spdMult = Math.min(state.speedKmh / 58, 1.15);
+
+      const snowFreq = 780 + edge * 920 + slide * 420 + speedRatio * 450;
+      const snowQ = 0.9 + edge * 1.1 + slide * 0.45;
+      const baseVol = Math.min(0.42, (0.045 + edge * 0.20 + slide * 0.22) * spdMult);
+      this._carveFilter.frequency.setTargetAtTime(snowFreq, now, 0.05);
+      this._carveFilter.Q.setTargetAtTime(snowQ, now, 0.06);
+      this._carveGain.gain.setTargetAtTime(isIce ? baseVol * 0.25 : baseVol, now, 0.05);
+
+      if (this._iceGain && this._iceFilter) {
+        const iceFreq = 3100 + edge * 1400 + slide * 950 + speedRatio * 650;
+        const iceQ = 4.2 + edge * 1.8 + slide * 0.8;
+        this._iceFilter.frequency.setTargetAtTime(iceFreq, now, 0.05);
+        this._iceFilter.Q.setTargetAtTime(iceQ, now, 0.06);
+        this._iceGain.gain.setTargetAtTime(isIce ? Math.min(0.38, baseVol * 0.92) : 0, now, 0.05);
+      }
     } else {
       this._carveGain.gain.setTargetAtTime(0, now, 0.06);
+      if (this._iceGain) this._iceGain.gain.setTargetAtTime(0, now, 0.06);
     }
   }
 
@@ -291,35 +356,20 @@ export class AudioEngine {
     src.stop(now + 0.32);
 
     // 2. Deep double-beat adrenaline heartbeat (lub-dub)
-    const beat = (offset, peak) => {
-      const osc = this.ctx.createOscillator();
-      const bGain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(76, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(32, now + offset + 0.14);
-      bGain.gain.setValueAtTime(0.001, now + offset);
-      bGain.gain.linearRampToValueAtTime(peak, now + offset + 0.018);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
-      osc.connect(bGain);
-      bGain.connect(this.masterGain);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.2);
-    };
-    beat(0.0, 0.44);
-    beat(0.18, 0.30);
+    this._playHeartbeatPulse(now, 0.44);
   }
 
-  playLanding(intensity = 0.7) {
+  playLanding(intensity = 0.7, isIce = false) {
     if (!this.unlocked || !this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     const vol = Math.min(0.5, 0.18 + intensity * 0.26);
 
-    // Sub-bass snow compression thud
+    // Sub-bass snow/ice impact thud
     const osc = this.ctx.createOscillator();
     const oGain = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(98, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.16);
+    osc.frequency.setValueAtTime(isIce ? 118 : 98, now);
+    osc.frequency.exponentialRampToValueAtTime(isIce ? 38 : 32, now + 0.16);
     oGain.gain.setValueAtTime(0.001, now);
     oGain.gain.linearRampToValueAtTime(vol, now + 0.01);
     oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
@@ -333,7 +383,7 @@ export class AudioEngine {
     src.buffer = this._whiteBuf;
     const filt = this.ctx.createBiquadFilter();
     filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(1150, now);
+    filt.frequency.setValueAtTime(isIce ? 1800 : 1150, now);
     filt.frequency.exponentialRampToValueAtTime(280, now + 0.22);
     const nGain = this.ctx.createGain();
     nGain.gain.setValueAtTime(vol * 0.7, now);
@@ -343,25 +393,48 @@ export class AudioEngine {
     nGain.connect(this.masterGain);
     src.start(now);
     src.stop(now + 0.25);
+
+    // Crisp high-frequency ice-shard crackle on frozen river touchdown
+    if (isIce) {
+      const iSrc = this.ctx.createBufferSource();
+      iSrc.buffer = this._whiteBuf;
+      const iFilt = this.ctx.createBiquadFilter();
+      iFilt.type = 'highpass';
+      iFilt.frequency.setValueAtTime(3400, now);
+      const iGain = this.ctx.createGain();
+      iGain.gain.setValueAtTime(vol * 0.42, now);
+      iGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      iSrc.connect(iFilt);
+      iFilt.connect(iGain);
+      iGain.connect(this.masterGain);
+      iSrc.start(now);
+      iSrc.stop(now + 0.16);
+    }
+  }
+
+  playGateChime(combo = 1) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const semitoneShift = Math.pow(2, Math.min(Math.max(0, combo - 1), 8) / 12);
+    const notes = [880 * semitoneShift, 1318.5 * semitoneShift];
+    notes.forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.05;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.20, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
   }
 
   playCheckpoint() {
-    if (!this.unlocked || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const tones = [1318.5, 1975.5]; // Crisp alpine E6 + B6 harmonic ping
-    tones.forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.03);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.03);
-      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.20 : 0.11, now + idx * 0.03 + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.03 + 0.42);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now + idx * 0.03);
-      osc.stop(now + idx * 0.03 + 0.46);
-    });
+    this.playGateChime(1);
   }
 
   playCrash() {

@@ -286,6 +286,17 @@ body {
   box-shadow: 0 0 8px rgba(255, 98, 48, 0.85);
 }
 
+.ghost-toggle-btn.active {
+  color: rgba(224, 248, 255, 0.96);
+  border-color: rgba(56, 217, 255, 0.82);
+  background: rgba(12, 34, 52, 0.52);
+}
+
+.ghost-toggle-btn.active::before {
+  background: #38d9ff;
+  box-shadow: 0 0 8px rgba(56, 217, 255, 0.9);
+}
+
 .bear-toggle-btn:hover {
   border-color: rgba(255, 255, 255, 0.68);
   transform: translateY(-1px);

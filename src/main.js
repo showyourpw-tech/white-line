@@ -13,6 +13,7 @@ import { EffectsSystem } from './effects.js';
 import { AudioEngine } from './audio.js';
 import { UIController } from './ui.js';
 import { BearChaser } from './bear.js';
+import { GhostSystem } from './ghost.js';
 
 const FIXED_DT = 1 / 60;
 const SHADOW_MAP_SIZE = 2048;
@@ -120,6 +121,7 @@ function init() {
       physics.triggerBearCatch();
     }
   });
+  const ghost = new GhostSystem(scene, terrain);
 
   const ui = new UIController({
     onUnlockAudio: () => audio.unlock(),
@@ -165,6 +167,11 @@ function init() {
       ui.setBearChaseEnabled(next);
       ui.showCallout(next ? 'BEAR CHASE ON' : 'BEAR CHASE OFF');
     },
+    onToggleGhost: () => {
+      const next = ghost.setEnabled(!ghost.enabled);
+      ui.setGhostEnabled(next);
+      ui.showCallout(next ? 'GHOST ON' : 'GHOST OFF');
+    },
     onCycleCamera: () => {
       const m = camCtrl.cycleMode();
       ui.showCallout(m);
@@ -193,14 +200,16 @@ function init() {
       camCtrl.triggerFovPunch(5.5);
       ui.triggerNearMissPulse(combo, pts);
     },
-    onLanding: (impact, _airTime, airPts = 0) => {
-      audio.playLanding(impact);
+    onLanding: (impact, _airTime, airPts = 0, cleanLanding = false) => {
+      audio.playLanding(impact, physics.surface === 'ice');
       skier.triggerLandingCompression(impact);
       camCtrl.triggerLandingBounce(impact);
       camCtrl.triggerLandingShake(impact);
       effects.emitLandingBurst(physics.x, physics.y, physics.z, impact, physics.surface === 'ice');
       bear.onSkierLanding(impact);
-      if (airPts > 0) {
+      if (cleanLanding) {
+        ui.showCallout('CLEAN LANDING');
+      } else if (airPts > 0) {
         ui.showTrickBanner(`AIR  +${airPts}`, 'air', 750);
       }
     },
@@ -214,6 +223,7 @@ function init() {
         effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading, physics.surface === 'ice');
         camCtrl.triggerFovPunch(6.5);
         ui.showTrickBanner(`STOMP!  +${pts}`, 'stomp');
+        ui.showCallout('CLEAN LANDING');
       } else {
         audio.playTrickWobble();
         ui.showTrickBanner('SKETCHY', 'wobble');
@@ -234,6 +244,12 @@ function init() {
       ui.showCallout(biome.name);
     },
     onFinish: (summary) => {
+      ghost.saveIfBest({
+        mapId: selectedMapId,
+        distance: summary.dist,
+        finished: true,
+        runTime: summary.runTime
+      });
       audio.playFinish();
       camCtrl.setMode('CHASE');
       skier.setViewMode('CHASE');
@@ -243,11 +259,18 @@ function init() {
         mapName: MAPS[selectedMapId]?.name || selectedMapId
       });
     },
-    onCheckpoint: (distMeters, gatePts = 250) => {
-      audio.playCheckpoint();
-      ui.showCallout(`${distMeters}M GATE  +${gatePts}`);
+    onCheckpoint: (gatePts, combo, color) => {
+      audio.playGateChime(combo);
+      effects.emitBoostBurst(physics.x, physics.y, physics.z, physics.heading, physics.surface === 'ice');
+      ui.showCallout(`GATE!  x${combo}  +${gatePts}`);
     },
     onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) => {
+      ghost.saveIfBest({
+        mapId: selectedMapId,
+        distance: dist,
+        finished: false,
+        runTime: physics.runTime
+      });
       audio.playCrash();
       effects.emitCrashBurst(physics.x, physics.y, physics.z, physics.surface === 'ice');
       camCtrl.setMode('CHASE');
@@ -361,6 +384,8 @@ function init() {
     terrain.setMap(selectedMapId);
     physics.setMap(selectedMapId);
     skier.setEquipmentMode(meta.equipment);
+    ghost.loadMap(selectedMapId);
+    ghost.setEquipmentMode(meta.equipment);
     const initialPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
     applyEnvironmentPreset(initialPreset, true);
     ui.setSelectedMap(selectedMapId);
@@ -375,6 +400,7 @@ function init() {
   // Apply saved map & initial atmosphere on boot
   applyMapSelection(selectedMapId);
   ui.setBearChaseEnabled(bear.enabled);
+  ui.setGhostEnabled(ghost.enabled);
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
@@ -383,6 +409,9 @@ function init() {
     terrain.setMap(selectedMapId);
     physics.setMap(selectedMapId);
     skier.setEquipmentMode(MAPS[selectedMapId].equipment);
+    ghost.loadMap(selectedMapId);
+    ghost.setEquipmentMode(MAPS[selectedMapId].equipment);
+    ghost.startRecording();
     applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
     physics.reset();
@@ -407,6 +436,8 @@ function init() {
     terrain.setMap(selectedMapId);
     physics.setMap(selectedMapId);
     skier.setEquipmentMode(MAPS[selectedMapId].equipment);
+    ghost.stopRecording();
+    ghost.loadMap(selectedMapId);
     applyEnvironmentPreset(startPreset, true);
     physics.reset();
     effects.reset();
@@ -458,6 +489,9 @@ function init() {
         bearEnabled: bear.enabled,
         bearDistance: Math.round(bear.gap * 10) / 10,
         bearDanger: Number(bear.danger.toFixed(2)),
+        ghostEnabled: ghost.enabled,
+        ghostActive: ghost.active,
+        ghostHasPb: ghost.hasPb,
         crashReason: physics.crashReason,
         cameraMode: camCtrl.modeLabel,
         fov: Math.round(camera.fov * 10) / 10,
@@ -515,6 +549,7 @@ function init() {
       const focusX = terrain.getCourseCenter(focusZ);
       terrain.update(focusX, focusZ + 35, false, elapsed);
       bear.update(physics, effects, rawDt, true, currentPreset);
+      ghost.update(physics, rawDt, true);
       camCtrl.update(physics, rawDt, 0, false, bear);
       effects.update(physics, camera, rawDt, true);
       updateShadowLight(focusX, terrain.getHeight(focusX, focusZ), focusZ);
@@ -542,6 +577,7 @@ function init() {
 
       terrain.update(physics.x, physics.z, false, elapsed);
       skier.update(physics, scaledDt);
+      ghost.update(physics, scaledDt, false);
       bear.update(physics, effects, scaledDt, appMode === 'FINISHED', currentPreset);
       camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger, frameInput.lookBack, bear);
       effects.update(physics, camera, scaledDt, false);

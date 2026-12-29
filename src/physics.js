@@ -99,6 +99,8 @@ export class SkiPhysics {
     this.coyoteTimer = 0.12;
     this.jumpBufferTimer = 0;
     this._airPopCooldown = 0;
+    this._airSteerHold = 0;
+    this._airSteerDir = 0;
 
     this.isTucking = false;
     this.isSliding = false;
@@ -360,34 +362,49 @@ export class SkiPhysics {
         this.vz *= s;
       }
 
-      // FC Online-style Air Tricks (Shift + Direction while airborne)
+      // Intuitive Air Tricks: Shift+Dir OR hold A/D (360° Spin), W/Space (Grab) while airborne
       if (this.airTime > 0.04) {
-        if (!this.activeTrick && wantShift) {
-          if (input.left) {
+        const steerDir = input.left ? 1 : (input.right ? -1 : 0);
+        if (steerDir !== 0) {
+          if (steerDir === this._airSteerDir) this._airSteerHold += dt;
+          else {
+            this._airSteerDir = steerDir;
+            this._airSteerHold = dt;
+          }
+        } else {
+          this._airSteerDir = 0;
+          this._airSteerHold = 0;
+        }
+
+        if (!this.activeTrick) {
+          if (input.left && (wantShift || this._airSteerHold >= 0.14)) {
             this.activeTrick = 'SPIN_L';
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
             this._trickCommitted = true;
             this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
-          } else if (input.right) {
+          } else if (input.right && (wantShift || this._airSteerHold >= 0.14)) {
             this.activeTrick = 'SPIN_R';
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
             this._trickCommitted = true;
             this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
-          } else if (input.tuck) {
-            this.activeTrick = 'GRAB';
-            this.trickName = 'GRAB';
-            this.airTrickPoints = 450;
-            this._trickCommitted = true;
-            this._hadTrickThisAir = true;
-            this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
-          } else if (input.slide) {
+          } else if (wantShift && input.slide) {
             this.activeTrick = 'BACKFLIP';
             this.trickName = 'BACKFLIP';
             this.airTrickPoints = 750;
+            this._trickCommitted = true;
+            this._hadTrickThisAir = true;
+            this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
+          } else if (
+            (wantShift && input.tuck) ||
+            (this.airTime >= 0.12 && (input.tuck || (input.jumpHeld && this.airTime >= 0.22)))
+          ) {
+            this.activeTrick = 'GRAB';
+            this.trickName = 'GRAB';
+            this.airTrickPoints = 450;
             this._trickCommitted = true;
             this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
@@ -396,7 +413,7 @@ export class SkiPhysics {
 
         if (this.activeTrick === 'SPIN_L' || this.activeTrick === 'SPIN_R') {
           const dir = this.activeTrick === 'SPIN_L' ? 1 : -1;
-          const holdingDir = wantShift && (this.activeTrick === 'SPIN_L' ? input.left : input.right);
+          const holdingDir = this.activeTrick === 'SPIN_L' ? input.left : input.right;
           const absAng = Math.abs(this.trickAngleY);
           const rev = Math.PI * 2;
           const canDouble = this.heightAboveGround > 2.2 || this.vy > 1.5;
@@ -443,7 +460,7 @@ export class SkiPhysics {
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
           }
         } else if (this.activeTrick === 'GRAB') {
-          const holdingGrab = wantShift && input.tuck;
+          const holdingGrab = input.tuck || (input.jumpHeld && this.airTime >= 0.22);
           this.trickProgress = Math.min(1, this.trickProgress + dt * 2.8);
           const targetGrab = holdingGrab ? 1.0 : 0.0;
           const rate = holdingGrab ? 12.0 : 10.0;
@@ -559,6 +576,8 @@ export class SkiPhysics {
         this.grounded = true;
         this.landingImpact = impact;
         this._airPopCooldown = 0.55;
+        this._airSteerHold = 0;
+        this._airSteerDir = 0;
 
         // Evaluate air trick landing (STOMP vs WOBBLE) and always hard-reset rotations!
         if (this.activeTrick) {
@@ -584,7 +603,7 @@ export class SkiPhysics {
             this.trickScore += pts;
             this.bonusScore += pts;
             this.score = this.distanceScore + this.bonusScore;
-            this.triggerBoost(2.4);
+            this.triggerBoost(1.85);
             this.callbacks.onTrickLand?.('STOMP', this.trickName, pts);
           } else {
             this.wobbleTimer = 0.68;
@@ -605,12 +624,15 @@ export class SkiPhysics {
 
         if (this.airTime > 0.14) {
           let airPts = 0;
-          if (this.airTime >= 0.45 && !this._hadTrickThisAir) {
+          let cleanLanding = false;
+          if (this.airTime >= 0.42 && !this._hadTrickThisAir) {
             airPts = Math.round(this.airTime * 120);
             this.bonusScore += airPts;
             this.score = this.distanceScore + this.bonusScore;
+            this.triggerBoost(0.75);
+            cleanLanding = true;
           }
-          this.callbacks.onLanding?.(impact, this.airTime, airPts);
+          this.callbacks.onLanding?.(impact, this.airTime, airPts, cleanLanding);
         }
         this._hadTrickThisAir = false;
         this.airTime = 0;
@@ -709,12 +731,17 @@ export class SkiPhysics {
     for (const gate of gates) {
       if (!gate.group.visible || this._passedGates.has(gate.gateIndex)) continue;
       if (this._lastZ >= gate.z && this.z < gate.z) {
-        this._passedGates.add(gate.gateIndex);
-        const gatePts = 250;
-        this.bonusScore += gatePts;
-        this.score = this.distanceScore + this.bonusScore;
-        this.triggerBoost(1.8);
-        this.callbacks.onCheckpoint?.(gate.gateIndex * 250, gatePts);
+        if (Math.abs(this.x - gate.centerX) <= gate.halfSpan + 1.4) {
+          this._passedGates.add(gate.gateIndex);
+          this.combo = Math.min(25, this.combo + 1);
+          this.maxCombo = Math.max(this.maxCombo, this.combo);
+          this.comboTimer = 4.6;
+          const gatePts = 200 * Math.min(this.combo, 5);
+          this.bonusScore += gatePts;
+          this.score = this.distanceScore + this.bonusScore;
+          this.triggerBoost(1.15);
+          this.callbacks.onCheckpoint?.(gatePts, this.combo, gate.color, gate.gateIndex);
+        }
       }
     }
   }

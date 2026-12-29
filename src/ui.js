@@ -8,6 +8,7 @@ export class UIController {
     this.mapGlacierBtn = document.getElementById('map-glacier-btn');
     this.playBtn = document.getElementById('play-btn');
     this.titleBearBtn = document.getElementById('title-bear-btn');
+    this.titleGhostBtn = document.getElementById('title-ghost-btn');
     this.titleHelpBtn = document.getElementById('title-help-btn');
 
     this.hud = document.getElementById('hud');
@@ -45,6 +46,7 @@ export class UIController {
 
     this.pauseScreen = document.getElementById('pause-screen');
     this.pauseBearBtn = document.getElementById('pause-bear-btn');
+    this.pauseGhostBtn = document.getElementById('pause-ghost-btn');
     this.pauseHelpBtn = document.getElementById('pause-help-btn');
     this.resumeBtn = document.getElementById('resume-btn');
     this.pauseRestartBtn = document.getElementById('pause-restart-btn');
@@ -273,6 +275,16 @@ export class UIController {
         e.stopPropagation();
         unlockAudio();
         this.handlers.onToggleBearChase?.();
+      });
+    });
+
+    // Ghost Replay toggle buttons across Title and Pause screens
+    [this.titleGhostBtn, this.pauseGhostBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onToggleGhost?.();
       });
     });
 
@@ -588,6 +600,16 @@ export class UIController {
     if (this.hudBearWrap) {
       this.hudBearWrap.classList.toggle('enabled', Boolean(enabled));
     }
+  }
+
+  setGhostEnabled(enabled) {
+    const label = enabled ? 'GHOST: ON' : 'GHOST: OFF';
+    [this.titleGhostBtn, this.pauseGhostBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.textContent = label;
+      btn.classList.toggle('active', Boolean(enabled));
+      btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    });
   }
 
   setMuted(muted) {

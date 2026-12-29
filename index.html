@@ -66,6 +66,7 @@
         <button id="play-btn" type="button">PLAY</button>
         <div class="title-secondary-row">
           <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+          <button id="title-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">GHOST: ON</button>
           <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">HOW TO PLAY</button>
         </div>
       </div>
@@ -147,6 +148,7 @@
         <div class="pause-title">PAUSED</div>
         <div class="title-secondary-row">
           <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+          <button id="pause-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">GHOST: ON</button>
           <button id="pause-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">CONTROLS</button>
         </div>
         <div class="pause-actions">
@@ -168,24 +170,23 @@
 
         <div class="controls-section-label">CONTROLS</div>
         <div class="controls-grid">
-          <div class="controls-item"><span class="keycap">A / D</span><span>또는 &larr;/&rarr; 카빙 턴</span></div>
-          <div class="controls-item"><span class="keycap">W / &uarr;</span><span>턱 자세 (고속 가속)</span></div>
+          <div class="controls-item"><span class="keycap">A / D</span><span>또는 &larr;/&rarr; 카빙 · 공중 360&deg; 스핀</span></div>
+          <div class="controls-item"><span class="keycap">W / &uarr;</span><span>턱 가속 · 공중 그랩</span></div>
           <div class="controls-item"><span class="keycap">S / &darr;</span><span>파워 슬라이드 (감속)</span></div>
-          <div class="controls-item"><span class="keycap">SPACE</span><span>점프</span></div>
-          <div class="controls-item"><span class="keycap">SHIFT + A/D</span><span>공중 360&deg; 스핀</span></div>
-          <div class="controls-item"><span class="keycap">SHIFT + W/S</span><span>그랩 / 백플립</span></div>
+          <div class="controls-item"><span class="keycap">SPACE</span><span>점프 (공중 홀드: 그랩)</span></div>
+          <div class="controls-item"><span class="keycap">SHIFT + DIR</span><span>백플립 · 스핀 · 그랩</span></div>
           <div class="controls-item"><span class="keycap">C</span><span>카메라 (CHASE / FPV / DRONE / CINEMATIC)</span></div>
           <div class="controls-item"><span class="keycap">B</span><span>후방 시점 (누르는 동안)</span></div>
           <div class="controls-item"><span class="keycap">P / ESC</span><span>일시정지 / 종료 시 메인 메뉴</span></div>
           <div class="controls-item"><span class="keycap">R / M</span><span>재시작 / 사운드 · 메인 메뉴</span></div>
         </div>
 
-        <div class="controls-section-label">MAPS, BIOMES &amp; GOAL</div>
+        <div class="controls-section-label">MAPS, TRICKS &amp; GHOST</div>
         <ul class="controls-tips">
-          <li><strong>ALPINE PEAK</strong>: 스키 장비로 500m마다 바뀌는 4개 바이옴(ALPINE RIDGE &rarr; PINE FOREST &rarr; BLIZZARD CANYON &rarr; ICE CHUTE)을 주파하세요.</li>
-          <li><strong>GLACIER RIVER</strong>: 아이스 스케이트로 자동 전환! 중앙 얼음 강은 최고속·부드러운 드리프트가 가능하고, 측면 설면은 감속됩니다.</li>
-          <li><strong>2,000M BASECAMP</strong>: 두 맵 모두 2,000m 산장 결승선 도착 시 완주! <strong>ENDLESS MODE</strong>로 계속 질주할 수 있습니다.</li>
-          <li><strong>NEAR MISS &amp; BOOST</strong>: 시속 80km 이상으로 장애물을 2m 내로 스치거나 <strong>STOMP!</strong> 착지 시 부스터가 발동해 <strong>BEAR CHASE</strong>에서 벗어날 수 있습니다.</li>
+          <li><strong>SLALOM GATES</strong>: 빨강/파랑 깃발 게이트를 통과하면 <strong>GATE!</strong> 콤보, <strong>PTS</strong> 보상, 짧은 <strong>BOOST</strong> 게이지가 충전됩니다.</li>
+          <li><strong>AIR TRICKS</strong>: 공중에서 <strong>A/D</strong>를 길게 누르면 <strong>360&deg; SPIN</strong>, <strong>W / Space</strong>는 <strong>GRAB</strong>! 자세를 맞춰 착지하면 <strong>CLEAN LANDING</strong> 부스트가 발동됩니다.</li>
+          <li><strong>GHOST REPLAY</strong>: <strong>GHOST: ON/OFF</strong>로 각 맵별 최고 기록(<strong>PB</strong>) 푸른 잔상 캐릭터와 실시간으로 기록 경쟁할 수 있습니다.</li>
+          <li><strong>ALPINE PEAK / GLACIER RIVER</strong>: 스키 4바이옴 vs 스케이트 얼음 협곡(중앙 얼음 최고속 · 측면 설면 감속), 2,000m 산장 결승선 완주 후 <strong>ENDLESS MODE</strong> 도전!</li>
         </ul>
 
         <div class="controls-footer">
