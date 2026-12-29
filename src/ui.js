@@ -6,6 +6,7 @@ export class UIController {
     this.titlePreset = document.getElementById('title-preset');
     this.playBtn = document.getElementById('play-btn');
     this.titleBearBtn = document.getElementById('title-bear-btn');
+    this.titleHelpBtn = document.getElementById('title-help-btn');
 
     this.hud = document.getElementById('hud');
     this.hudSpeed = document.getElementById('hud-speed');
@@ -20,6 +21,7 @@ export class UIController {
     this.hudCombo = document.getElementById('hud-combo');
     this.hudComboFill = document.getElementById('hud-combo-fill');
     this.hudCallout = document.getElementById('hud-callout');
+    this.runHint = document.getElementById('run-hint');
 
     this.hudBearWrap = document.getElementById('hud-bear-wrap');
     this.hudBear = document.getElementById('hud-bear');
@@ -39,12 +41,18 @@ export class UIController {
 
     this.pauseScreen = document.getElementById('pause-screen');
     this.pauseBearBtn = document.getElementById('pause-bear-btn');
+    this.pauseHelpBtn = document.getElementById('pause-help-btn');
     this.resumeBtn = document.getElementById('resume-btn');
     this.pauseRestartBtn = document.getElementById('pause-restart-btn');
+
+    this.controlsModal = document.getElementById('controls-modal');
+    this.controlsCloseBtn = document.getElementById('controls-close-btn');
+    this.controlsDoneBtn = document.getElementById('controls-done-btn');
 
     this.crashScreen = document.getElementById('crash-screen');
     this.crashReason = document.getElementById('crash-reason');
     this.crashDist = document.getElementById('crash-dist');
+    this.crashScore = document.getElementById('crash-score');
     this.crashSpeed = document.getElementById('crash-speed');
     this.crashCombo = document.getElementById('crash-combo');
     this.crashNewPb = document.getElementById('crash-new-pb');
@@ -85,6 +93,9 @@ export class UIController {
     this._lastScore = -1;
     this._lastBearDist = -1;
     this._lastActiveMode = 'TITLE';
+    this._modalOpen = false;
+    this._runHintTimer = null;
+    this._runHintDismissArmed = false;
     this._speedLinesPhase = 0;
     this._speedW = Math.max(1, window.innerWidth);
     this._speedH = Math.max(1, window.innerHeight);
@@ -112,8 +123,50 @@ export class UIController {
     this.playBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       unlockAudio();
+      this.closeControlsModal();
       this.handlers.onPlay?.();
     });
+
+    if (this.titlePreset) {
+      this.titlePreset.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onCyclePreset?.();
+      });
+    }
+
+    if (this.titleHelpBtn) {
+      this.titleHelpBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.openControlsModal();
+      });
+    }
+
+    if (this.pauseHelpBtn) {
+      this.pauseHelpBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.openControlsModal();
+      });
+    }
+
+    [this.controlsCloseBtn, this.controlsDoneBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.closeControlsModal();
+      });
+    });
+
+    if (this.controlsModal) {
+      this.controlsModal.addEventListener('click', (e) => {
+        if (e.target === this.controlsModal) {
+          this.closeControlsModal();
+        }
+      });
+    }
 
     this.retryBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -153,12 +206,14 @@ export class UIController {
     this.resumeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       unlockAudio();
+      this.closeControlsModal();
       this.handlers.onResume?.();
     });
 
     this.pauseRestartBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       unlockAudio();
+      this.closeControlsModal();
       this.handlers.onRestart?.();
     });
 
@@ -187,6 +242,21 @@ export class UIController {
       }
 
       if (e.repeat) return;
+
+      // Close controls modal first on Escape without leaving pause
+      if (this._modalOpen) {
+        if (code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.closeControlsModal();
+        }
+        return;
+      }
+
+      if (code === 'Escape' && performance.now() - (this._modalClosedAt || 0) < 180) {
+        return;
+      }
+
       this._keyState.add(code);
 
       if (this._lastActiveMode === 'TITLE') {
@@ -220,6 +290,22 @@ export class UIController {
         }
       }
       this._syncInput(e);
+
+      // Dismiss in-run hint smoothly 1.2s after player's first movement/jump
+      if (
+        this._runHintDismissArmed &&
+        (code === 'KeyA' ||
+          code === 'KeyD' ||
+          code === 'KeyW' ||
+          code === 'KeyS' ||
+          code === 'ArrowLeft' ||
+          code === 'ArrowRight' ||
+          code === 'ArrowUp' ||
+          code === 'ArrowDown' ||
+          code === 'Space')
+      ) {
+        this._scheduleRunHintHide(1200);
+      }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -335,6 +421,41 @@ export class UIController {
     }
   }
 
+  openControlsModal() {
+    if (!this.controlsModal) return;
+    this._modalOpen = true;
+    this.controlsModal.classList.add('visible');
+    this.controlsModal.setAttribute('aria-hidden', 'false');
+  }
+
+  closeControlsModal() {
+    if (!this.controlsModal) return;
+    if (this._modalOpen) this._modalClosedAt = performance.now();
+    this._modalOpen = false;
+    this.controlsModal.classList.remove('visible');
+    this.controlsModal.setAttribute('aria-hidden', 'true');
+  }
+
+  showRunHint() {
+    if (!this.runHint || this.isTouchDevice) return;
+    clearTimeout(this._runHintTimer);
+    this.runHint.classList.add('visible');
+    this._runHintDismissArmed = true;
+    this._runHintTimer = setTimeout(() => {
+      if (this.runHint) this.runHint.classList.remove('visible');
+      this._runHintDismissArmed = false;
+    }, 4800);
+  }
+
+  _scheduleRunHintHide(delayMs = 1200) {
+    if (!this.runHint || !this._runHintDismissArmed) return;
+    this._runHintDismissArmed = false;
+    clearTimeout(this._runHintTimer);
+    this._runHintTimer = setTimeout(() => {
+      if (this.runHint) this.runHint.classList.remove('visible');
+    }, delayMs);
+  }
+
   setAppMode(mode) {
     this._lastActiveMode = mode;
     this.titleScreen.classList.toggle('hidden', mode !== 'TITLE');
@@ -347,6 +468,9 @@ export class UIController {
       this.mobileControls.classList.remove('visible');
     }
     if (mode !== 'PLAYING') {
+      clearTimeout(this._runHintTimer);
+      this._runHintDismissArmed = false;
+      if (this.runHint) this.runHint.classList.remove('visible');
       this.goggleOverlay.classList.remove('active');
       if (this.rearviewFrame) {
         this.rearviewFrame.classList.remove('visible', 'danger');
@@ -388,11 +512,11 @@ export class UIController {
     this.hudMuteBtn.classList.toggle('muted', muted);
   }
 
-  triggerNearMissPulse(combo) {
+  triggerNearMissPulse(combo, pts = 0) {
     this.nearMissOverlay.classList.remove('pulse');
     void this.nearMissOverlay.offsetWidth;
     this.nearMissOverlay.classList.add('pulse');
-    this.showCallout(`NEAR MISS  x${combo}`);
+    this.showCallout(pts > 0 ? `NEAR MISS  x${combo}  +${pts}` : `NEAR MISS  x${combo}`);
   }
 
   showCallout(text) {
@@ -402,8 +526,9 @@ export class UIController {
     this.hudCallout.classList.add('show');
   }
 
-  showCrash(dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT') {
+  showCrash(dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) {
     this.crashDist.textContent = Math.round(dist);
+    if (this.crashScore) this.crashScore.textContent = Math.round(score || 0);
     this.crashSpeed.textContent = Math.round(topSpeed);
     this.crashCombo.textContent = `x${maxCombo}`;
     this.crashNewPb.classList.toggle('show', Boolean(newPb));
@@ -472,11 +597,10 @@ export class UIController {
       this.hudPb.textContent = pbStr;
     }
 
-    const scoreInt = Math.round(state.trickScore || 0);
-    if (this.hudScoreWrap && this.hudScore && scoreInt !== this._lastScore) {
+    const scoreInt = Math.round(state.score ?? state.trickScore ?? 0);
+    if (this.hudScore && scoreInt !== this._lastScore) {
       this._lastScore = scoreInt;
       this.hudScore.textContent = scoreInt;
-      this.hudScoreWrap.classList.toggle('active', scoreInt > 0);
     }
 
     if (cameraMode !== this._lastCam) {

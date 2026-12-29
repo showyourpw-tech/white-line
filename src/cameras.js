@@ -369,6 +369,7 @@ export class CameraController {
     this._pos.set(camX, camY, camZ);
     this._enforceGroundClearance(1.6);
     this._enforceSightline(state.x, state.y, state.z);
+    this._enforceTreeSightline(state.x, state.y + 1.0, state.z);
 
     this._desiredLook.set(
       state.x + fwdX * (3.6 + this._droneSweep * 3.0),
@@ -428,10 +429,12 @@ export class CameraController {
         const tY = (state.y + 0.95) * 0.35 + (bearState.y + 1.25) * 0.65;
         const tZ = state.z * 0.35 + bearState.z * 0.65;
         this._lookAt.set(tX, tY, tZ);
+        this._enforceTreeSightline(bearState.x, bearState.y + 1.2, bearState.z);
       } else {
         const bx = state.x - fwdX * 20;
         const bz = state.z - fwdZ * 20;
         this._lookAt.set(bx, this.terrain.getHeight(bx, bz) + 1.5, bz);
+        this._enforceTreeSightline(state.x, state.y + 1.0, state.z);
       }
       this._fov = damp(this._fov, 58, 10, dt);
     }
@@ -481,6 +484,28 @@ export class CameraController {
         }
       }
       camY += maxLift;
+
+      // Subtle lift if a corridor tree canopy grazes the sightline toward the bear
+      const segX = targetX - camX;
+      const segZ = targetZ - camZ;
+      const segLenSq = segX * segX + segZ * segZ;
+      if (segLenSq > 1.0) {
+        const obsList = this.terrain.getObstaclesNear((camZ + targetZ) * 0.5, Math.sqrt(segLenSq) * 0.55 + 8);
+        for (let i = 0; i < obsList.length; i++) {
+          const obs = obsList[i];
+          if (obs.type !== 'tree') continue;
+          const t = ((obs.x - camX) * segX + (obs.z - camZ) * segZ) / segLenSq;
+          if (t > 0.08 && t < 0.92) {
+            const px = camX + segX * t;
+            const pz = camZ + segZ * t;
+            const dPerp = Math.hypot(obs.x - px, obs.z - pz);
+            if (dPerp < obs.radius + 1.8) {
+              camY = Math.max(camY, state.y + 3.2);
+              break;
+            }
+          }
+        }
+      }
     }
 
     // Dynamic telephoto mirror FOV: 36° at >=28m, opening smoothly to 48° at <=10m
@@ -493,6 +518,59 @@ export class CameraController {
     rearCamera.up.set(0, 1, 0);
     rearCamera.updateProjectionMatrix();
     rearCamera.lookAt(targetX, targetY, targetZ);
+  }
+
+  /**
+   * Subtle vertical + inward nudge when a tree trunk/canopy intersects the camera-to-subject ray.
+   */
+  _enforceTreeSightline(targetX, targetY, targetZ) {
+    const midZ = (this._pos.z + targetZ) * 0.5;
+    const range = Math.abs(this._pos.z - targetZ) * 0.6 + 10;
+    const obsList = this.terrain.getObstaclesNear(midZ, range);
+    if (!obsList || obsList.length === 0) return;
+
+    const segX = targetX - this._pos.x;
+    const segZ = targetZ - this._pos.z;
+    const segLenSq = segX * segX + segZ * segZ;
+    const courseC = this.terrain.getCourseCenter(this._pos.z);
+
+    let lift = 0;
+    let inward = 0;
+    for (let i = 0; i < obsList.length; i++) {
+      const obs = obsList[i];
+      if (obs.type !== 'tree') continue;
+
+      // Keep camera itself out of immediate pine boughs
+      const dCam = Math.hypot(obs.x - this._pos.x, obs.z - this._pos.z);
+      if (dCam < 3.2) {
+        lift = Math.max(lift, 2.4 + (3.2 - dCam) * 0.35);
+        inward = Math.max(inward, 1.4);
+        continue;
+      }
+
+      if (segLenSq > 1.0) {
+        const t = ((obs.x - this._pos.x) * segX + (obs.z - this._pos.z) * segZ) / segLenSq;
+        if (t > 0.05 && t < 0.92) {
+          const px = this._pos.x + segX * t;
+          const pz = this._pos.z + segZ * t;
+          const dPerp = Math.hypot(obs.x - px, obs.z - pz);
+          if (dPerp < obs.radius + 2.2) {
+            lift = Math.max(lift, 2.0 + (1 - dPerp / (obs.radius + 2.2)) * 1.2);
+            inward = Math.max(inward, 1.0);
+          }
+        }
+      }
+    }
+
+    if (lift > 0) {
+      this._pos.y += Math.min(3.2, lift);
+    }
+    if (inward > 0) {
+      const dxC = courseC - this._pos.x;
+      if (Math.abs(dxC) > 1.0) {
+        this._pos.x += Math.sign(dxC) * Math.min(inward, Math.abs(dxC) * 0.25);
+      }
+    }
   }
 
   /**

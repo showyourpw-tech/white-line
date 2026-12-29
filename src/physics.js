@@ -102,8 +102,12 @@ export class SkiPhysics {
     this.trickProgress = 0;
     this.airTrickPoints = 0;
     this.trickScore = 0;
+    this.distanceScore = 0;
+    this.bonusScore = 0;
+    this.score = 0;
     this.wobbleTimer = 0;
     this._trickCommitted = false;
+    this._hadTrickThisAir = false;
 
     // Boost system (~1.25x top speed & gauge)
     this.boostTimer = 0;
@@ -117,6 +121,7 @@ export class SkiPhysics {
   }
 
   logDownhillCheck() {
+    if (!import.meta.env?.DEV) return;
     this.terrain.getNormal(0, 0, this.normal);
     const g = 26.5 * (this.preset?.gravityScale ?? 1.0);
     console.log('[WHITE LINE] Downhill gravity check:', {
@@ -296,24 +301,28 @@ export class SkiPhysics {
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
             this._trickCommitted = true;
+            this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
           } else if (input.right) {
             this.activeTrick = 'SPIN_R';
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
             this._trickCommitted = true;
+            this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
           } else if (input.tuck) {
             this.activeTrick = 'GRAB';
             this.trickName = 'GRAB';
             this.airTrickPoints = 450;
             this._trickCommitted = true;
+            this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
           } else if (input.slide) {
             this.activeTrick = 'BACKFLIP';
             this.trickName = 'BACKFLIP';
             this.airTrickPoints = 750;
             this._trickCommitted = true;
+            this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
           }
         }
@@ -465,9 +474,12 @@ export class SkiPhysics {
           }
 
           if (stomped) {
-            this.trickScore += this.airTrickPoints;
+            const pts = Math.round(this.airTrickPoints * (1 + (this.combo - 1) * 0.25));
+            this.trickScore += pts;
+            this.bonusScore += pts;
+            this.score = this.distanceScore + this.bonusScore;
             this.triggerBoost(2.4);
-            this.callbacks.onTrickLand?.('STOMP', this.trickName, this.airTrickPoints);
+            this.callbacks.onTrickLand?.('STOMP', this.trickName, pts);
           } else {
             this.wobbleTimer = 0.68;
             this.vx *= 0.82;
@@ -486,8 +498,15 @@ export class SkiPhysics {
         }
 
         if (this.airTime > 0.14) {
-          this.callbacks.onLanding?.(impact, this.airTime);
+          let airPts = 0;
+          if (this.airTime >= 0.45 && !this._hadTrickThisAir) {
+            airPts = Math.round(this.airTime * 120);
+            this.bonusScore += airPts;
+            this.score = this.distanceScore + this.bonusScore;
+          }
+          this.callbacks.onLanding?.(impact, this.airTime, airPts);
         }
+        this._hadTrickThisAir = false;
         this.airTime = 0;
         this.peakAirHeight = 0;
       }
@@ -497,6 +516,8 @@ export class SkiPhysics {
     this.speed = Math.hypot(this.vx, this.vz);
     this.speedKmh = this.speed * 3.6;
     this.distance = Math.max(this.distance, -this.z);
+    this.distanceScore = Math.floor(this.distance);
+    this.score = this.distanceScore + this.bonusScore;
     if (this.speedKmh > this.topSpeedKmh) {
       this.topSpeedKmh = this.speedKmh;
     }
@@ -550,8 +571,11 @@ export class SkiPhysics {
       if (!gate.group.visible || this._passedGates.has(gate.gateIndex)) continue;
       if (this._lastZ >= gate.z && this.z < gate.z) {
         this._passedGates.add(gate.gateIndex);
+        const gatePts = 250;
+        this.bonusScore += gatePts;
+        this.score = this.distanceScore + this.bonusScore;
         this.triggerBoost(1.8);
-        this.callbacks.onCheckpoint?.(gate.gateIndex * 250);
+        this.callbacks.onCheckpoint?.(gate.gateIndex * 250, gatePts);
       }
     }
   }
@@ -588,13 +612,16 @@ export class SkiPhysics {
         this.comboTimer = 4.6;
         this.slowMoTimer = 0.18;
         this.timeScale = 0.78;
+        const nmPts = 150 * this.combo;
+        this.bonusScore += nmPts;
+        this.score = this.distanceScore + this.bonusScore;
         this.triggerBoost(1.6);
         // Stereo pan relative to skier right vector
         const rightX = Math.cos(this.heading);
         const rightZ = -Math.sin(this.heading);
         const sideDot = (obs.x - this.x) * rightX + (obs.z - this.z) * rightZ;
         const pan = Math.max(-1, Math.min(1, sideDot / 2.2));
-        this.callbacks.onNearMiss?.(this.combo, pan, obs.type);
+        this.callbacks.onNearMiss?.(this.combo, pan, obs.type, nmPts);
       }
     }
   }
@@ -623,8 +650,10 @@ export class SkiPhysics {
     this.airTrickPoints = 0;
     this.wobbleTimer = 0;
     this._trickCommitted = false;
+    this._hadTrickThisAir = false;
+    this.score = this.distanceScore + this.bonusScore;
     this.vy = reason === 'CAUGHT BY BEAR' ? 5.2 : 6.5;
     savePersonalBest(this.pb);
-    this.callbacks.onCrash?.(this.distance, this.topSpeedKmh, this.maxCombo, this.newPb, reason);
+    this.callbacks.onCrash?.(this.distance, this.topSpeedKmh, this.maxCombo, this.newPb, reason, this.score);
   }
 }

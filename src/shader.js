@@ -617,15 +617,21 @@ export function createPineMaterial() {
 
   const uniforms = {
     uWlTime: { value: 0 },
-    uWlSunColor: { value: SUN_COLOR.clone() }
+    uWlSunColor: { value: SUN_COLOR.clone() },
+    uWlCamPos: { value: new THREE.Vector3() },
+    uWlFocusPos: { value: new THREE.Vector3() },
+    uWlFadeActive: { value: 0 }
   };
 
   mat.userData.uniforms = uniforms;
-  mat.customProgramCacheKey = () => 'whiteline-pine-sway-v1';
+  mat.customProgramCacheKey = () => 'whiteline-pine-sway-v2';
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWlTime = uniforms.uWlTime;
     shader.uniforms.uWlSunColor = uniforms.uWlSunColor;
+    shader.uniforms.uWlCamPos = uniforms.uWlCamPos;
+    shader.uniforms.uWlFocusPos = uniforms.uWlFocusPos;
+    shader.uniforms.uWlFadeActive = uniforms.uWlFadeActive;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -634,6 +640,7 @@ export function createPineMaterial() {
         #include <common>
         uniform float uWlTime;
         varying float vWlPineUp;
+        varying vec3 vWlWorldPos;
         `
       )
       .replace(
@@ -650,6 +657,11 @@ export function createPineMaterial() {
         float wlSway = sin(uWlTime * 1.45 + wlPhase) * 0.18 + sin(uWlTime * 2.7 + wlPhase * 1.7) * 0.06;
         transformed.x += wlSway * wlHeightW;
         transformed.z += cos(uWlTime * 1.15 + wlPhase) * 0.09 * wlHeightW;
+        #ifdef USE_INSTANCING
+          vWlWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vWlWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif
         `
       );
 
@@ -659,7 +671,31 @@ export function createPineMaterial() {
         /* glsl */ `
         #include <common>
         uniform vec3 uWlSunColor;
+        uniform vec3 uWlCamPos;
+        uniform vec3 uWlFocusPos;
+        uniform float uWlFadeActive;
         varying float vWlPineUp;
+        varying vec3 vWlWorldPos;
+        `
+      )
+      .replace(
+        '#include <clipping_planes_fragment>',
+        /* glsl */ `
+        #include <clipping_planes_fragment>
+        if (uWlFadeActive > 0.01) {
+          vec3 wlSeg = uWlFocusPos - uWlCamPos;
+          float wlSegLen2 = max(dot(wlSeg, wlSeg), 0.001);
+          float wlT = dot(vWlWorldPos - uWlCamPos, wlSeg) / wlSegLen2;
+          if (wlT > 0.05 && wlT < 0.94) {
+            vec3 wlClosest = uWlCamPos + wlSeg * wlT;
+            float wlPerp = length(vWlWorldPos - wlClosest);
+            if (wlPerp < 2.8) {
+              float wlFade = smoothstep(0.7, 2.8, wlPerp);
+              float wlDither = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+              if (wlDither > mix(1.0, wlFade, uWlFadeActive)) discard;
+            }
+          }
+        }
         `
       )
       .replace(

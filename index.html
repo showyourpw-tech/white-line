@@ -48,13 +48,16 @@
     <!-- Bear Danger Pulsing Crimson Vignette (intensifies inside 15m) -->
     <div id="bear-danger-overlay" aria-hidden="true"></div>
 
-    <!-- Title Screen: Frameless floating logo + preset badge + PLAY + BEAR CHASE toggle -->
+    <!-- Title Screen: Frameless floating logo + preset badge + PLAY + secondary controls row -->
     <section id="title-screen" aria-label="Title screen">
       <div class="title-center">
-        <div id="title-preset" class="preset-badge">GOLDEN POWDER</div>
+        <button id="title-preset" class="preset-badge preset-badge-btn" type="button" title="Click to switch preset">GOLDEN POWDER</button>
         <h1 class="title-logo">WHITE LINE</h1>
         <button id="play-btn" type="button">PLAY</button>
-        <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+        <div class="title-secondary-row">
+          <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+          <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">HOW TO PLAY</button>
+        </div>
       </div>
       <div class="title-hint">A/D CARVE &middot; W TUCK &middot; S SLIDE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; R RESET &middot; P PAUSE</div>
     </section>
@@ -103,6 +106,7 @@
 
       <div id="hud-trick" class="hud-trick" aria-live="polite"></div>
       <div class="hud-center-callout" id="hud-callout" aria-live="polite"></div>
+      <div id="run-hint" class="run-hint" aria-hidden="true">A/D CARVE &middot; W TUCK &middot; S BRAKE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; P PAUSE</div>
 
       <div class="hud-bottom-left">
         <div class="hud-combo" id="hud-combo-wrap">
@@ -127,10 +131,49 @@
     <section id="pause-screen" aria-label="Pause menu">
       <div class="crash-content">
         <div class="pause-title">PAUSED</div>
-        <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+        <div class="title-secondary-row">
+          <button id="pause-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
+          <button id="pause-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">CONTROLS</button>
+        </div>
         <div class="pause-actions">
           <button id="resume-btn" class="crash-cta" type="button">RESUME</button>
           <button id="pause-restart-btn" class="crash-cta crash-cta-dim" type="button">RESTART (R)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to Play / Controls Modal -->
+    <section id="controls-modal" class="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-modal-title" aria-hidden="true">
+      <div class="controls-card">
+        <div class="controls-header">
+          <h2 id="controls-modal-title" class="controls-title">HOW TO PLAY</h2>
+          <button id="controls-close-btn" class="controls-close-btn" type="button" aria-label="Close controls">&times;</button>
+        </div>
+
+        <div class="controls-section-label">CONTROLS</div>
+        <div class="controls-grid">
+          <div class="controls-item"><span class="keycap">A / D</span><span>또는 &larr;/&rarr; 카빙 턴</span></div>
+          <div class="controls-item"><span class="keycap">W / &uarr;</span><span>턱 자세 (고속 가속)</span></div>
+          <div class="controls-item"><span class="keycap">S / &darr;</span><span>파워 슬라이드 (감속)</span></div>
+          <div class="controls-item"><span class="keycap">SPACE</span><span>점프</span></div>
+          <div class="controls-item"><span class="keycap">SHIFT + A/D</span><span>공중 360&deg; 스핀</span></div>
+          <div class="controls-item"><span class="keycap">SHIFT + W/S</span><span>그랩 / 백플립</span></div>
+          <div class="controls-item"><span class="keycap">C</span><span>카메라 (CHASE / FPV / DRONE)</span></div>
+          <div class="controls-item"><span class="keycap">B</span><span>후방 시점 (누르는 동안)</span></div>
+          <div class="controls-item"><span class="keycap">P / ESC</span><span>일시정지</span></div>
+          <div class="controls-item"><span class="keycap">R / M</span><span>즉시 재시작 / 사운드</span></div>
+        </div>
+
+        <div class="controls-section-label">SCORING &amp; TIPS</div>
+        <ul class="controls-tips">
+          <li><strong>PTS</strong>: 주행 거리(1M=+1), 체크포인트 게이트(+250), 클린 점프, <strong>NEAR MISS</strong> 콤보, 공중 트릭 <strong>STOMP!</strong> 성공 시 실시간 누적됩니다.</li>
+          <li><strong>NEAR MISS</strong>: 시속 80km 이상으로 나무·바위를 2m 이내로 스치면 슬로모션과 함께 콤보(xN) 배율이 오릅니다.</li>
+          <li><strong>BOOST</strong>: 니어미스·게이트 통과·<strong>STOMP!</strong> 착지 시 최고 속도가 1.25배 상승해 추격 거리를 벌릴 수 있습니다.</li>
+          <li><strong>BEAR CHASE</strong>: 상단 <strong>REAR</strong> 백미러로 거리를 확인하세요. <strong>S</strong> 감속을 길게 유지하면 잡히니 <strong>W</strong> 가속과 부스트를 연결하세요.</li>
+        </ul>
+
+        <div class="controls-footer">
+          <button id="controls-done-btn" class="crash-cta" type="button">GOT IT</button>
         </div>
       </div>
     </section>
@@ -144,6 +187,8 @@
           <span id="crash-dist">0</span><span class="crash-unit">M</span>
         </div>
         <div class="crash-stats">
+          <span>PTS <strong id="crash-score">0</strong></span>
+          <span class="crash-sep">&middot;</span>
           <span>TOP <strong id="crash-speed">0</strong> KM/H</span>
           <span class="crash-sep">&middot;</span>
           <span>MAX <strong id="crash-combo">x1</strong></span>

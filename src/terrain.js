@@ -177,11 +177,11 @@ function buildPineHighGeometry() {
   const pineMid = new THREE.Color('#1F4730');
   const parts = [];
 
-  // Tapered smooth bark trunk
-  const trunk = new THREE.CylinderGeometry(0.14, 0.34, 3.6, 8, 1);
-  trunk.translate(0, 1.8, 0);
+  // Tapered smooth bark trunk with deep buried root shaft (-1.6m) for steep alpine slopes
+  const trunk = new THREE.CylinderGeometry(0.14, 0.42, 5.2, 8, 1);
+  trunk.translate(0, 1.0, 0);
   trunk.computeVertexNormals();
-  parts.push({ geo: trunk, color: bark, aoMinY: 0, aoMaxY: 3.6 });
+  parts.push({ geo: trunk, color: bark, aoMinY: -1.6, aoMaxY: 3.6 });
 
   // 5 lush overlapping smooth rounded tiers
   const tiers = [
@@ -235,10 +235,10 @@ function buildPineLowGeometry() {
   const pineMid = new THREE.Color('#1F462F');
   const parts = [];
 
-  const trunk = new THREE.CylinderGeometry(0.18, 0.34, 3.2, 6);
-  trunk.translate(0, 1.6, 0);
+  const trunk = new THREE.CylinderGeometry(0.18, 0.42, 4.8, 6);
+  trunk.translate(0, 0.8, 0);
   trunk.computeVertexNormals();
-  parts.push({ geo: trunk, color: bark, aoMinY: 0, aoMaxY: 3.2 });
+  parts.push({ geo: trunk, color: bark, aoMinY: -1.6, aoMaxY: 3.2 });
 
   // 3 smooth rounded snow-laden tiers
   const tiers = [
@@ -278,8 +278,8 @@ function buildBoulderGeometry() {
     const s = 0.72 + n * 0.56;
     pos.setXYZ(i, x * s * 1.12, y * s * 0.84, z * s * 1.05);
   }
-  const nonIdx = geo.toNonIndexed();
-  geo.dispose();
+  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+  if (nonIdx !== geo) geo.dispose();
   nonIdx.computeVertexNormals();
 
   const p = nonIdx.attributes.position;
@@ -777,6 +777,18 @@ export class TerrainSystem {
       const scale = distFromCenter < 24.0
         ? 0.62 + hash1(s + 6) * 0.30
         : 0.92 + hash1(s + 6) * 0.58;
+      // 5-point perimeter base sampling + slope sink so trunks never float on steep walls
+      const pr = 0.65 * scale;
+      const minBaseY = Math.min(
+        ry,
+        this.getHeight(rx + pr, rz),
+        this.getHeight(rx - pr, rz),
+        this.getHeight(rx, rz + pr),
+        this.getHeight(rx, rz - pr)
+      );
+      const ny = this._tmpVec.y;
+      const slopeTan = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(0.35, ny);
+      const treeY = minBaseY - (0.45 + slopeTan * 0.45) * scale;
       const rotY = hash1(s + 7) * Math.PI * 2;
       const leanX = (hash1(s + 8) - 0.5) * 0.05;
       const leanZ = (hash1(s + 9) - 0.5) * 0.05;
@@ -784,7 +796,7 @@ export class TerrainSystem {
       const tree = {
         id: chunkIdx * 10000 + i,
         x: rx,
-        y: ry - 0.68,
+        y: treeY,
         z: rz,
         scale,
         rotY,
@@ -1012,6 +1024,14 @@ export class TerrainSystem {
 
   getActiveGates() {
     return this.gatePool;
+  }
+
+  updatePineSightline(camPos, focusPos, fadeActive = 0) {
+    const u = this.pineMat?.userData?.uniforms;
+    if (!u) return;
+    if (camPos) u.uWlCamPos.value.copy(camPos);
+    if (focusPos) u.uWlFocusPos.value.copy(focusPos);
+    u.uWlFadeActive.value = fadeActive;
   }
 
   reset() {

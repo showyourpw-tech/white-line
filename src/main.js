@@ -102,6 +102,11 @@ function init() {
     onUnlockAudio: () => audio.unlock(),
     onPlay: () => startRun(),
     onRestart: () => restartRun(),
+    onCyclePreset: () => {
+      const idx = ENV_PRESETS.findIndex((p) => p.id === currentPreset.id);
+      const next = ENV_PRESETS[(idx + 1) % ENV_PRESETS.length];
+      applyEnvironmentPreset(next);
+    },
     onTogglePause: () => {
       if (appMode === 'PLAYING') {
         appMode = 'PAUSED';
@@ -145,17 +150,20 @@ function init() {
   syncViewport();
 
   const physics = new SkiPhysics(terrain, {
-    onNearMiss: (combo, pan) => {
+    onNearMiss: (combo, pan, _type, pts = 0) => {
       audio.playNearMiss(pan);
       camCtrl.triggerFovPunch(5.5);
-      ui.triggerNearMissPulse(combo);
+      ui.triggerNearMissPulse(combo, pts);
     },
-    onLanding: (impact) => {
+    onLanding: (impact, _airTime, airPts = 0) => {
       audio.playLanding(impact);
       skier.triggerLandingCompression(impact);
       camCtrl.triggerLandingBounce(impact);
       effects.emitLandingBurst(physics.x, physics.y, physics.z, impact);
       bear.onSkierLanding(impact);
+      if (airPts > 0) {
+        ui.showTrickBanner(`AIR  +${airPts}`, 'air', 750);
+      }
     },
     onJump: () => {},
     onTrickStart: (name, pts) => {
@@ -178,17 +186,17 @@ function init() {
         camCtrl.triggerFovPunch(5.0);
       }
     },
-    onCheckpoint: (distMeters) => {
+    onCheckpoint: (distMeters, gatePts = 250) => {
       audio.playCheckpoint();
-      ui.showCallout(`${distMeters}M GATE`);
+      ui.showCallout(`${distMeters}M GATE  +${gatePts}`);
     },
-    onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT') => {
+    onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) => {
       audio.playCrash();
       effects.emitCrashBurst(physics.x, physics.y, physics.z);
       camCtrl.setMode('CHASE');
       skier.setViewMode('CHASE');
       appMode = 'CRASHED';
-      ui.showCrash(dist, topSpeed, maxCombo, newPb, reason);
+      ui.showCrash(dist, topSpeed, maxCombo, newPb, reason, score);
     }
   });
 
@@ -232,8 +240,8 @@ function init() {
   camCtrl.setTitleMode(true);
 
   function startRun() {
-    const nextPreset = pickRandomPreset(currentPreset.id);
-    applyEnvironmentPreset(nextPreset);
+    // Keep the exact preset shown on the title screen when pressing PLAY!
+    applyEnvironmentPreset(currentPreset);
     appMode = 'PLAYING';
     physics.reset();
     physics.logDownhillCheck();
@@ -243,7 +251,8 @@ function init() {
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
     ui.setAppMode('PLAYING');
-    ui.showCallout(nextPreset.name);
+    ui.showCallout(currentPreset.name);
+    ui.showRunHint();
     ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
   }
 
@@ -261,6 +270,7 @@ function init() {
     camCtrl.snapToSkier(physics);
     ui.setAppMode('PLAYING');
     ui.showCallout(nextPreset.name);
+    ui.showRunHint();
     ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
   }
 
@@ -310,6 +320,7 @@ function init() {
         boostActive: physics.boostTimer > 0,
         activeTrick: physics.activeTrick,
         trickScore: physics.trickScore,
+        score: physics.score,
         airTime: Number(physics.airTime.toFixed(2)),
         peakAirHeight: Number(physics.peakAirHeight.toFixed(2)),
         rearViewActive: appMode === 'PLAYING' && bear.enabled && !camCtrl.isLookingBack,
@@ -329,6 +340,9 @@ function init() {
       };
     }
   });
+
+  const mainFocusVec = new THREE.Vector3();
+  const rearFocusVec = new THREE.Vector3();
 
   // Main render loop
   function animate(now) {
@@ -379,7 +393,21 @@ function init() {
       ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
     }
 
-    // 1. Primary full-viewport pass
+    // 1. Primary full-viewport pass (dither-fade obstructing pine canopies in DRONE / B look-back)
+    if (appMode === 'PLAYING' && (camCtrl.mode === 'DRONE' || camCtrl.isLookingBack)) {
+      if (camCtrl.isLookingBack && bear.enabled && !bear.caught) {
+        mainFocusVec.set(bear.x, bear.y + 1.2, bear.z);
+      } else {
+        mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
+      }
+      terrain.updatePineSightline(camera.position, mainFocusVec, 1.0);
+    } else if (appMode === 'PLAYING' && camCtrl.mode === 'CHASE') {
+      mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
+      terrain.updatePineSightline(camera.position, mainFocusVec, 0.35);
+    } else {
+      terrain.updatePineSightline(null, null, 0.0);
+    }
+
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, viewW, viewH);
     renderer.autoClear = true;
@@ -397,6 +425,8 @@ function init() {
         const ry = Math.max(0, Math.round(viewH - rect.bottom + inset));
 
         camCtrl.updateRearCamera(rearCamera, physics, bear, rw / rh);
+        rearFocusVec.set(bear.x, bear.y + 1.2, bear.z);
+        terrain.updatePineSightline(rearCamera.position, rearFocusVec, 1.0);
 
         const prevSkierVis = skier.group.visible;
         const prevFpvVis = skier.fpvRig.visible;
