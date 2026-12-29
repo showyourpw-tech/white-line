@@ -1014,13 +1014,25 @@ body {
 
 .pause-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.9rem;
   margin-top: 0.6rem;
 }
 
 .pause-actions .crash-cta {
   margin-top: 0;
+}
+
+.pause-hint {
+  margin-top: 0.35rem;
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  color: rgba(235, 244, 255, 0.8);
+  text-shadow: 0 1px 6px rgba(8, 14, 26, 0.78);
+  white-space: nowrap;
 }
 
 /* ==================== Crash Overlay (Frameless) ==================== */

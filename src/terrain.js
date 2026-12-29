@@ -503,12 +503,12 @@ export class TerrainSystem {
     const lateralOffset = (hash1(cellZ * 43 + 9) - 0.5) * (this.mapId === 'GLACIER_RIVER' ? 8.0 : 12.0);
     const dx = x - (c + lateralOffset);
     const width = this.mapId === 'GLACIER_RIVER' ? 7.5 : 8.5;
-    const length = 7.2 + seed * 3.8;
+    const length = 9.2 + seed * 4.6;
     const q = (dx * dx) / (width * width) + (localZ * localZ) / (length * length);
     if (q >= 1.0) return 0;
 
     const bump = Math.pow(1.0 - q, 1.85);
-    const amp = this.mapId === 'GLACIER_RIVER' ? (0.48 + seed * 0.42) : (0.65 + seed * 0.55);
+    const amp = this.mapId === 'GLACIER_RIVER' ? (0.30 + seed * 0.26) : (0.40 + seed * 0.34);
     return bump * amp * edgeFade * finishFade;
   }
 

@@ -48,6 +48,7 @@ export class UIController {
     this.pauseHelpBtn = document.getElementById('pause-help-btn');
     this.resumeBtn = document.getElementById('resume-btn');
     this.pauseRestartBtn = document.getElementById('pause-restart-btn');
+    this.pauseMenuBtn = document.getElementById('pause-menu-btn');
 
     this.controlsModal = document.getElementById('controls-modal');
     this.controlsCloseBtn = document.getElementById('controls-close-btn');
@@ -62,6 +63,7 @@ export class UIController {
     this.finishTime = document.getElementById('finish-time');
     this.finishReplayBtn = document.getElementById('finish-replay-btn');
     this.finishEndlessBtn = document.getElementById('finish-endless-btn');
+    this.finishMenuBtn = document.getElementById('finish-menu-btn');
 
     this.crashScreen = document.getElementById('crash-screen');
     this.crashReason = document.getElementById('crash-reason');
@@ -72,6 +74,7 @@ export class UIController {
     this.crashNewPb = document.getElementById('crash-new-pb');
     this.crashBearBtn = document.getElementById('crash-bear-btn');
     this.retryBtn = document.getElementById('retry-btn');
+    this.crashMenuBtn = document.getElementById('crash-menu-btn');
 
     this.mobileControls = document.getElementById('mobile-controls');
     this.touchLeft = document.getElementById('touch-left');
@@ -215,14 +218,20 @@ export class UIController {
     });
 
     this.crashScreen.addEventListener('pointerdown', (e) => {
-      if (
-        this._lastActiveMode === 'CRASHED' &&
-        e.target !== this.retryBtn &&
-        e.target !== this.crashBearBtn
-      ) {
+      if (this._lastActiveMode === 'CRASHED' && !e.target.closest('button')) {
         unlockAudio();
         this.handlers.onRestart?.();
       }
+    });
+
+    [this.pauseMenuBtn, this.finishMenuBtn, this.crashMenuBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.closeControlsModal();
+        this.handlers.onMainMenu?.();
+      });
     });
 
     this.hudCamBtn.addEventListener('click', (e) => {
@@ -310,18 +319,36 @@ export class UIController {
       if (code === 'Escape' || code === 'KeyP' || keyLower === 'p') {
         if (this._lastActiveMode === 'PLAYING' || this._lastActiveMode === 'PAUSED') {
           this.handlers.onTogglePause?.();
+        } else if (
+          code === 'Escape' &&
+          (this._lastActiveMode === 'CRASHED' || this._lastActiveMode === 'FINISHED')
+        ) {
+          this.closeControlsModal();
+          this.handlers.onMainMenu?.();
+        }
+        return;
+      }
+
+      if (code === 'KeyM' || keyLower === 'm') {
+        if (this._lastActiveMode === 'PLAYING') {
+          this.handlers.onToggleMute?.();
+        } else if (
+          this._lastActiveMode === 'PAUSED' ||
+          this._lastActiveMode === 'CRASHED' ||
+          this._lastActiveMode === 'FINISHED'
+        ) {
+          this.closeControlsModal();
+          this.handlers.onMainMenu?.();
         }
         return;
       }
 
       if (code === 'KeyC') {
         this.handlers.onCycleCamera?.();
-      } else if (code === 'KeyM') {
-        this.handlers.onToggleMute?.();
       } else if (code === 'KeyR') {
         this.handlers.onRestart?.();
       } else if (code === 'Space') {
-        if (this._lastActiveMode === 'CRASHED') {
+        if (this._lastActiveMode === 'CRASHED' || this._lastActiveMode === 'FINISHED') {
           this.handlers.onRestart?.();
         } else if (this._lastActiveMode === 'PAUSED') {
           this.handlers.onResume?.();

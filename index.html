@@ -69,7 +69,7 @@
           <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal">HOW TO PLAY</button>
         </div>
       </div>
-      <div class="title-hint">A/D CARVE &middot; W TUCK &middot; S SLIDE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; R RESET &middot; P PAUSE</div>
+      <div class="title-hint">A/D CARVE &middot; W TUCK &middot; S SLIDE &middot; SPACE JUMP &middot; SHIFT+DIR TRICK &middot; B REAR &middot; C CAM &middot; R RESET &middot; P PAUSE &middot; M SFX/MENU</div>
     </section>
 
     <!-- Minimalist Translucent Dark Capsule HUD -->
@@ -152,7 +152,9 @@
         <div class="pause-actions">
           <button id="resume-btn" class="crash-cta" type="button">RESUME</button>
           <button id="pause-restart-btn" class="crash-cta crash-cta-dim" type="button">RESTART (R)</button>
+          <button id="pause-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M)</button>
         </div>
+        <div class="pause-hint">P / ESC RESUME &middot; R RESTART &middot; M MAIN MENU</div>
       </div>
     </section>
 
@@ -172,10 +174,10 @@
           <div class="controls-item"><span class="keycap">SPACE</span><span>점프</span></div>
           <div class="controls-item"><span class="keycap">SHIFT + A/D</span><span>공중 360&deg; 스핀</span></div>
           <div class="controls-item"><span class="keycap">SHIFT + W/S</span><span>그랩 / 백플립</span></div>
-          <div class="controls-item"><span class="keycap">C</span><span>카메라 (CHASE / FPV / DRONE)</span></div>
+          <div class="controls-item"><span class="keycap">C</span><span>카메라 (CHASE / FPV / DRONE / CINEMATIC)</span></div>
           <div class="controls-item"><span class="keycap">B</span><span>후방 시점 (누르는 동안)</span></div>
-          <div class="controls-item"><span class="keycap">P / ESC</span><span>일시정지</span></div>
-          <div class="controls-item"><span class="keycap">R / M</span><span>즉시 재시작 / 사운드</span></div>
+          <div class="controls-item"><span class="keycap">P / ESC</span><span>일시정지 / 종료 시 메인 메뉴</span></div>
+          <div class="controls-item"><span class="keycap">R / M</span><span>재시작 / 사운드 · 메인 메뉴</span></div>
         </div>
 
         <div class="controls-section-label">MAPS, BIOMES &amp; GOAL</div>
@@ -183,7 +185,7 @@
           <li><strong>ALPINE PEAK</strong>: 스키 장비로 500m마다 바뀌는 4개 바이옴(ALPINE RIDGE &rarr; PINE FOREST &rarr; BLIZZARD CANYON &rarr; ICE CHUTE)을 주파하세요.</li>
           <li><strong>GLACIER RIVER</strong>: 아이스 스케이트로 자동 전환! 중앙 얼음 강은 최고속·부드러운 드리프트가 가능하고, 측면 설면은 감속됩니다.</li>
           <li><strong>2,000M BASECAMP</strong>: 두 맵 모두 2,000m 산장 결승선 도착 시 완주! <strong>ENDLESS MODE</strong>로 계속 질주할 수 있습니다.</li>
-          <li><strong>NEAR MISS &amp; BOOST</strong>: 시속 80km 이상으로 장애물을 2m 내로 스치거나 <strong>STOMP!</strong> 착지 시 부스터(1.25배)가 발동해 <strong>BEAR CHASE</strong>에서 벗어날 수 있습니다.</li>
+          <li><strong>NEAR MISS &amp; BOOST</strong>: 시속 80km 이상으로 장애물을 2m 내로 스치거나 <strong>STOMP!</strong> 착지 시 부스터가 발동해 <strong>BEAR CHASE</strong>에서 벗어날 수 있습니다.</li>
         </ul>
 
         <div class="controls-footer">
@@ -213,6 +215,7 @@
         <div class="pause-actions">
           <button id="finish-replay-btn" class="crash-cta" type="button">PLAY AGAIN</button>
           <button id="finish-endless-btn" class="crash-cta finish-endless-cta" type="button">ENDLESS MODE</button>
+          <button id="finish-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M)</button>
         </div>
       </div>
     </section>
@@ -233,7 +236,10 @@
           <span>MAX <strong id="crash-combo">x1</strong></span>
         </div>
         <button id="crash-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">BEAR CHASE: ON</button>
-        <button id="retry-btn" class="crash-cta" type="button">R / TAP TO DROP AGAIN</button>
+        <div class="pause-actions">
+          <button id="retry-btn" class="crash-cta" type="button">R / TAP TO DROP AGAIN</button>
+          <button id="crash-menu-btn" class="crash-cta crash-cta-dim" type="button">MAIN MENU (M / ESC)</button>
+        </div>
       </div>
     </section>
 

@@ -125,6 +125,7 @@ function init() {
     onUnlockAudio: () => audio.unlock(),
     onPlay: () => startRun(),
     onRestart: () => restartRun(),
+    onMainMenu: () => returnToTitle(),
     onContinueEndless: () => {
       physics.continueEndless();
       appMode = 'PLAYING';
@@ -401,6 +402,22 @@ function init() {
     startRun();
   }
 
+  function returnToTitle() {
+    const startPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+    terrain.setMap(selectedMapId);
+    physics.setMap(selectedMapId);
+    skier.setEquipmentMode(MAPS[selectedMapId].equipment);
+    applyEnvironmentPreset(startPreset, true);
+    physics.reset();
+    effects.reset();
+    bear.reset(physics);
+    appMode = 'TITLE';
+    camCtrl.setMode('CHASE');
+    camCtrl.setTitleMode(true);
+    ui.setAppMode('TITLE');
+    ui.setSelectedMap(selectedMapId);
+  }
+
   // Texel-snapped shadow frustum tracking skier/focus to eliminate shadow shimmering
   const worldUnitsPerTexel = (SHADOW_SPAN * 2) / SHADOW_MAP_SIZE;
   function updateShadowLight(fx, fy, fz) {
@@ -535,8 +552,11 @@ function init() {
       }
     }
 
-    // 1. Primary full-viewport pass (dither-fade obstructing pine canopies in DRONE / B look-back)
-    if (appMode === 'PLAYING' && (camCtrl.mode === 'DRONE' || camCtrl.isLookingBack)) {
+    // 1. Primary full-viewport pass (dither-fade obstructing pine canopies in DRONE / CINEMATIC / B look-back)
+    if (
+      appMode === 'PLAYING' &&
+      (camCtrl.mode === 'DRONE' || camCtrl.mode === 'CINEMATIC' || camCtrl.isLookingBack)
+    ) {
       if (camCtrl.isLookingBack && bear.enabled && !bear.caught) {
         mainFocusVec.set(bear.x, bear.y + 1.2, bear.z);
       } else {

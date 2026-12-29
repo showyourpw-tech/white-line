@@ -4,7 +4,7 @@ function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
-const CAMERA_MODES = ['CHASE', 'FPV', 'DRONE'];
+const CAMERA_MODES = ['CHASE', 'FPV', 'DRONE', 'CINEMATIC'];
 
 export class CameraController {
   constructor(camera, terrain, skier) {
@@ -153,7 +153,9 @@ export class CameraController {
     } else if (this.mode === 'FPV') {
       this._updateFPV(state, dt);
     } else if (this.mode === 'DRONE') {
-      this._updateDrone(state, dt, bearState);
+      this._updateDrone(state, dt);
+    } else if (this.mode === 'CINEMATIC') {
+      this._updateCinematic(state, dt, bearState);
     } else {
       this._updateChase(state, dt);
     }
@@ -349,13 +351,67 @@ export class CameraController {
   }
 
   /**
-   * Dual-Subject Cinematic FPV Drone Cam:
-   * - When bear chase is active, pulls back diagonally away from the nearest canyon wall
-   *   and frames BOTH the skier/skater AND the pursuing grizzly cleanly in one shot.
-   * - Sweeps out smoothly during big jumps to showcase canyon depth and vertical drop.
+   * Restored f5116d4 Cinematic FPV Drone Cam (tight banking chase around skier/skater):
+   * - Diagonal high-speed banking chase
+   * - Big-jump wide sweep-out revealing the canyon & vertical drop, then dives back down
    */
-  _updateDrone(state, dt, bearState = null) {
+  _updateDrone(state, dt) {
     this.skier.setViewMode('DRONE');
+    const fwdX = -Math.sin(state.heading);
+    const fwdZ = -Math.cos(state.heading);
+    const rightX = Math.cos(state.heading);
+    const rightZ = -Math.sin(state.heading);
+
+    const bigAir =
+      (!state.grounded && (state.airTime > 0.2 || state.heightAboveGround > 2.2)) ||
+      this.terrain.isJumpZone(state.z);
+    this._droneSweep = damp(this._droneSweep, bigAir ? 1.0 : 0.0, bigAir ? 2.6 : 1.7, dt);
+
+    const orbitSide = Math.sin(this._titleTime * 0.55) * 0.55 + Math.sign(state.edgeAngle || 1) * 0.45;
+    const targetSide = orbitSide * (3.4 + this._droneSweep * 4.8);
+    const targetBack = 5.4 + this._droneSweep * 5.2;
+    const targetUp = 2.8 + this._droneSweep * 4.5 + Math.sin(this._titleTime * 0.9) * 0.45;
+
+    this._droneSide = damp(this._droneSide, targetSide, 4.5, dt);
+    this._droneBack = damp(this._droneBack, targetBack, 5.0, dt);
+    this._droneUp = damp(this._droneUp, targetUp, 4.2, dt);
+
+    const camX = state.x - fwdX * this._droneBack + rightX * this._droneSide;
+    const camZ = state.z - fwdZ * this._droneBack + rightZ * this._droneSide;
+    const camGroundY = this.terrain.getSafeClearanceHeight(camX, camZ, 0.8);
+    const camY = Math.max(state.y + this._droneUp, camGroundY + 1.6);
+
+    this._pos.set(camX, camY, camZ);
+    this._enforceGroundClearance(1.6);
+    this._enforceSightline(state.x, state.y, state.z);
+    this._enforceTreeSightline(state.x, state.y + 1.0, state.z);
+
+    this._desiredLook.set(
+      state.x + fwdX * (3.6 + this._droneSweep * 3.0),
+      state.y + 0.55 - this._droneSweep * 1.1,
+      state.z + fwdZ * (3.6 + this._droneSweep * 3.0)
+    );
+    this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-14 * dt));
+
+    const speedRatio = Math.min(state.speedKmh / 145, 1.0);
+    const boostFov = (state.boostIntensity || 0) * 11.0;
+    const targetFov = 66 + speedRatio * 12 + this._droneSweep * 9 + this._fovPunch + boostFov;
+    this._fov = damp(this._fov, targetFov, 5.0, dt);
+
+    const targetRoll = -state.edgeAngle * 0.24 - orbitSide * (0.12 + this._droneSweep * 0.12);
+    this._roll = damp(this._roll, targetRoll, 5.5, dt);
+
+    this.camera.position.copy(this._pos);
+    this.camera.fov = this._fov;
+    this.camera.updateProjectionMatrix();
+    this._applyLookWithRoll(this._lookAt, this._roll);
+  }
+
+  /**
+   * Optional 4th Camera — Wide Dual-Subject Cinematic Chase (skier/skater + pursuing bear in one shot).
+   */
+  _updateCinematic(state, dt, bearState = null) {
+    this.skier.setViewMode('CINEMATIC');
     const fwdX = -Math.sin(state.heading);
     const fwdZ = -Math.cos(state.heading);
     const rightX = Math.cos(state.heading);
@@ -377,7 +433,6 @@ export class CameraController {
 
     if (hasBear) {
       const gap = Math.max(4, bearState.gap ?? Math.hypot(bearState.x - state.x, bearState.z - state.z));
-      // Bias camera to the OPEN side away from the nearest canyon/valley wall
       const courseC = this.terrain.getCourseCenter(state.z);
       const dxC = state.x - courseC;
       const sideSign = Math.abs(dxC) > 2.0 ? (dxC > 0 ? -1 : 1) : (Math.sin(this._titleTime * 0.22) >= 0 ? 1 : -1);
@@ -386,7 +441,6 @@ export class CameraController {
       targetSide = sideSign * (4.8 + Math.min(4.2, gap * 0.12) + this._droneSweep * 2.8);
       targetUp = 6.0 + Math.min(5.2, gap * 0.13) + this._droneSweep * 2.8;
 
-      // Focus weighted toward skier (0.60) and bear (0.40) so BOTH read dramatically in frame
       lookX = state.x * 0.60 + bearState.x * 0.40;
       lookY = (state.y + 1.0) * 0.60 + (bearState.y + 1.2) * 0.40;
       lookZ = state.z * 0.60 + bearState.z * 0.40;
@@ -408,7 +462,6 @@ export class CameraController {
     let camX;
     let camZ;
     if (hasBear) {
-      // Frame cleanly behind bear + skier axis so diagonal perspective catches both subjects
       const dx = state.x - bearState.x;
       const dz = state.z - bearState.z;
       const len = Math.hypot(dx, dz) || 1;

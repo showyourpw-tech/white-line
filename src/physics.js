@@ -278,10 +278,10 @@ export class SkiPhysics {
     const rightX = Math.cos(this.heading);
     const rightZ = -Math.sin(this.heading);
 
-    // Map/surface tuning: fast glassy ice center vs heavy snowbanks on GLACIER_RIVER
-    const iceAccelMult = isGlacier ? (isIce ? 1.15 : 0.84) : (isIce ? 1.08 : 1.0);
-    const surfSpeedMult = isGlacier ? (isIce ? 1.12 : 0.74) : (isIce ? 1.06 : 1.0);
-    const surfDragMult = isGlacier && isIce ? 0.78 : (isIce ? 0.86 : 1.0);
+    // Map/surface tuning: fast glassy ice center (controlled <= 215 km/h) vs snowy banks
+    const iceAccelMult = isGlacier ? (isIce ? 1.06 : 0.84) : (isIce ? 1.05 : 1.0);
+    const surfSpeedMult = isGlacier ? (isIce ? 1.08 : 0.68) : (isIce ? 1.04 : 1.0);
+    const surfDragMult = isGlacier && isIce ? 0.84 : (isIce ? 0.90 : 1.0);
 
     if (this.grounded) {
       this.coyoteTimer = 0.12;
@@ -303,7 +303,7 @@ export class SkiPhysics {
         this.vz += fwdZ * (4.6 * gScale * iceAccelMult) * dt;
       }
 
-      // Boost forward thrust (~1.25x top speed burst)
+      // Boost forward thrust (clamped smoothly to absolute map top speed)
       if (this.boostTimer > 0) {
         const boostAccel = 11.5 * gScale * this.boostIntensity;
         this.vx += fwdX * boostAccel * dt;
@@ -320,8 +320,9 @@ export class SkiPhysics {
         : (isIce ? (this.isSliding ? 2.4 : 6.8) : (this.isSliding ? 3.2 : 8.8));
       const newVLat = vLat * Math.exp(-latGrip * dt);
 
-      // Drag scaled by preset, surface & boost (side snowbanks on GLACIER_RIVER add noticeable powder drag)
+      // Drag scaled by preset, surface & boost (+ progressive high-speed aero drag)
       let aeroDrag = (this.isTucking ? 0.0038 : 0.0062) * dScale * surfDragMult;
+      if (vFwd > 42) aeroDrag += (vFwd - 42) * 0.00045;
       if (isGlacier && !isIce) aeroDrag += 0.010;
       if (this.boostTimer > 0) aeroDrag *= 0.72;
       if (this.isSliding) aeroDrag += 0.045;
@@ -333,10 +334,9 @@ export class SkiPhysics {
       this.vx = fwdX * newVFwd + rightX * newVLat;
       this.vz = fwdZ * newVFwd + rightZ * newVLat;
 
-      // Clamp extreme speed safely (boost raises cap by +25%)
+      // Enforce top speed cap (~200 km/h ALPINE_PEAK, ~215 km/h GLACIER_RIVER ice)
       const horizSpeed = Math.hypot(this.vx, this.vz);
-      const boostMult = 1 + 0.25 * this.boostIntensity;
-      const maxSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * surfSpeedMult * boostMult;
+      const maxSpeed = this._getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult);
       if (horizSpeed > maxSpeed) {
         const s = maxSpeed / horizSpeed;
         this.vx *= s;
@@ -348,10 +348,17 @@ export class SkiPhysics {
       // Heavier realistic alpine air gravity (0.6-1.1s crisp backcountry arcs)
       const airG = 35.5 * gScale;
       this.vy -= airG * dt;
-      // Mild air drag
+      // Mild air drag + hard ceiling so midair boosts never exceed map cap
       const airDrag = Math.exp(-0.08 * dt);
       this.vx *= airDrag;
       this.vz *= airDrag;
+      const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55;
+      const airHoriz = Math.hypot(this.vx, this.vz);
+      if (airHoriz > absCap) {
+        const s = absCap / airHoriz;
+        this.vx *= s;
+        this.vz *= s;
+      }
 
       // FC Online-style Air Tricks (Shift + Direction while airborne)
       if (this.airTime > 0.04) {
@@ -484,34 +491,47 @@ export class SkiPhysics {
         (-this.normal.x * this.vx - this.normal.z * this.vz) / Math.max(0.25, this.normal.y);
       const dropGap = groundY - this.y;
 
-      // Natural convex mogul / roller / kicker launch proportional to speed & terrain curvature
+      // Two-tier convex launch: kickers launch crisply; small ordinary moguls stay grounded or subtly unweight
       let popped = false;
-      if (this._airPopCooldown <= 0 && this.speed > 12.5) {
+      if (this._airPopCooldown <= 0 && this.speed > 18.0) {
         const dirX = this.vx / this.speed;
         const dirZ = this.vz / this.speed;
-        const sampleD = 1.6;
+        const sampleD = 2.2;
         const hAhead = this.terrain.getHeight(this.x + dirX * sampleD, this.z + dirZ * sampleD);
         const hBehind = this.terrain.getHeight(this.x - dirX * sampleD, this.z - dirZ * sampleD);
         const conv = (2.0 * groundY - hAhead - hBehind) / (sampleD * sampleD);
         const centripetal = this.speed * this.speed * conv;
-        if (conv > 0.015 && centripetal > g * 0.68) {
+        const inKicker = this.terrain.isJumpZone(this.z);
+
+        if (inKicker && conv > 0.032 && centripetal > g * 1.15) {
           this.grounded = false;
           this.airTime = 0.02;
-          this._airPopCooldown = 0.36;
-          const bonusPop = Math.min(4.8, (centripetal - g * 0.68) * 0.14 + 0.9);
+          this._airPopCooldown = 0.55;
+          const bonusPop = Math.max(0.8, Math.min(3.8, (centripetal - g * 1.15) * 0.09 + 0.6));
           this.y = groundY + 0.14;
-          this.vy = Math.max(slopeFollowVy, 2.2) + bonusPop;
+          this.vy = Math.min(5.8, Math.max(slopeFollowVy + bonusPop, 1.8));
           this.heightAboveGround = 0.14;
           this.peakAirHeight = 0.14;
+          popped = true;
+        } else if (!inKicker && conv > 0.068 && centripetal > g * 1.85) {
+          this.grounded = false;
+          this.airTime = 0.02;
+          this._airPopCooldown = 0.55;
+          const bonusPop = Math.min(1.5, (centripetal - g * 1.85) * 0.04);
+          this.y = groundY + 0.08;
+          this.vy = Math.min(2.2, slopeFollowVy + bonusPop);
+          this.heightAboveGround = 0.08;
+          this.peakAirHeight = 0.08;
           popped = true;
         }
       }
 
       if (!popped) {
         // Fallback steep drop rollover launch
-        if (this.y > groundY + 0.52 && slopeFollowVy < this.vy - 4.2 && this.speed > 17) {
+        if (this._airPopCooldown <= 0 && this.y > groundY + 0.65 && slopeFollowVy < this.vy - 5.8 && this.speed > 21) {
           this.grounded = false;
           this.airTime = 0.02;
+          this._airPopCooldown = 0.55;
           this.heightAboveGround = this.y - groundY;
           this.peakAirHeight = this.heightAboveGround;
         } else if (dropGap > -0.75) {
@@ -538,6 +558,7 @@ export class SkiPhysics {
         this.vy = slopeFollowVy;
         this.grounded = true;
         this.landingImpact = impact;
+        this._airPopCooldown = 0.55;
 
         // Evaluate air trick landing (STOMP vs WOBBLE) and always hard-reset rotations!
         if (this.activeTrick) {
@@ -650,23 +671,30 @@ export class SkiPhysics {
     this._checkObstacles();
   }
 
+  _getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult) {
+    const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55; // 200 km/h Alpine, 215 km/h Glacier ice
+    const baseCap = (this.isTucking ? 45.0 : 37.0) * sScale * surfSpeedMult;
+    const boostMult = 1 + 0.16 * this.boostIntensity;
+    return Math.min(absCap, baseCap * boostMult);
+  }
+
   triggerBoost(duration = 2.0) {
     if (this.crashed || this.finished) return;
     const wasActive = this.boostTimer > 0.15;
     this.boostTimer = Math.min(3.6, this.boostTimer + duration);
     this.boostGauge = Math.max(0, Math.min(1, this.boostTimer / 3.6));
 
-    // Punchy forward surge along heading, clamped safely to 1.25x boosted top speed
+    // Punchy forward surge along heading, clamped safely to map top speed cap
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
-    const sScale = this.preset?.maxSpeedScale ?? 1.0;
-    const surfMult = this.mapId === 'GLACIER_RIVER' && this.surface === 'ice' ? 1.12 : 1.0;
-    const maxBoostSpeed = (this.isTucking ? 46.5 : 37.5) * sScale * surfMult * 1.25;
-    this.vx += fwdX * 4.0;
-    this.vz += fwdZ * 4.0;
+    const isGlacier = this.mapId === 'GLACIER_RIVER';
+    const isIce = this.surface === 'ice';
+    const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55;
+    this.vx += fwdX * 3.6;
+    this.vz += fwdZ * 3.6;
     const hSpd = Math.hypot(this.vx, this.vz);
-    if (hSpd > maxBoostSpeed) {
-      const s = maxBoostSpeed / hSpd;
+    if (hSpd > absCap) {
+      const s = absCap / hSpd;
       this.vx *= s;
       this.vz *= s;
     }
