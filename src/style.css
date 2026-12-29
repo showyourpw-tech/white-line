@@ -1466,3 +1466,250 @@ body {
   border-color: #ffffff;
 }
 
+/* ==================== 3-Stage Tour Selector & Progress UI ==================== */
+.stage-selector {
+  flex-wrap: wrap;
+  gap: 0.72rem;
+}
+
+.stage-card {
+  min-width: 172px;
+  padding: 0.62rem 1.05rem;
+  gap: 0.22rem;
+}
+
+.stage-card-tag {
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: rgba(255, 210, 140, 0.92);
+}
+
+.stage-card[data-stage="GLACIER_RIVER"] .stage-card-tag {
+  color: rgba(124, 232, 255, 0.92);
+}
+
+.stage-card[data-stage="TWILIGHT_SUMMIT"] .stage-card-tag {
+  color: rgba(138, 255, 218, 0.92);
+}
+
+.stage-card-meta {
+  margin-top: 0.14rem;
+  font-size: 0.54rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(215, 232, 255, 0.8);
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.map-card[data-stage="GLACIER_RIVER"].active {
+  border-color: rgba(102, 232, 255, 0.92);
+  box-shadow: 0 0 22px rgba(64, 212, 242, 0.34);
+}
+
+.map-card[data-stage="TWILIGHT_SUMMIT"].active {
+  border-color: rgba(98, 245, 200, 0.92);
+  box-shadow: 0 0 24px rgba(104, 238, 202, 0.28), 0 0 42px rgba(154, 86, 245, 0.22);
+}
+
+.map-card.locked {
+  opacity: 0.54;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.26);
+  filter: grayscale(0.35);
+}
+
+.map-card.locked:hover {
+  opacity: 0.72;
+  transform: none;
+}
+
+.map-card.shake {
+  animation: wl-stage-shake 0.34s ease;
+}
+
+@keyframes wl-stage-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  88% { transform: translateX(3px); }
+}
+
+.unlock-toggle-btn.active {
+  color: rgba(255, 246, 210, 0.98);
+  border-color: rgba(255, 209, 102, 0.85);
+  background: rgba(46, 36, 12, 0.56);
+}
+
+.unlock-toggle-btn.active::before {
+  background: #ffd166;
+  box-shadow: 0 0 8px rgba(255, 209, 102, 0.92);
+}
+
+/* ==================== HUD Stage Badge ==================== */
+.hud-stage-badge {
+  align-self: center;
+  margin-right: 0.12rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 0.22rem 0.48rem;
+  border-radius: 7px;
+  color: #fff6e0;
+  background: rgba(217, 119, 36, 0.48);
+  border: 1px solid rgba(255, 198, 120, 0.72);
+  text-shadow: 0 1px 4px rgba(10, 18, 34, 0.75);
+}
+
+.hud-stage-badge[data-stage="GLACIER_RIVER"] {
+  color: #e0f9ff;
+  background: rgba(14, 140, 178, 0.52);
+  border-color: rgba(102, 232, 255, 0.8);
+}
+
+.hud-stage-badge[data-stage="TWILIGHT_SUMMIT"] {
+  color: #dcfff2;
+  background: rgba(74, 46, 134, 0.62);
+  border-color: rgba(98, 245, 200, 0.82);
+}
+
+/* ==================== Cinematic Stage Intro Banner ==================== */
+.stage-intro-banner {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.95);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.26rem;
+  padding: 0.95rem 2.2rem;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at center, rgba(12, 22, 42, 0.62), rgba(12, 22, 42, 0.08) 78%);
+  pointer-events: none;
+  opacity: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stage-intro-banner.show {
+  animation: wl-stage-intro 2.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stage-intro-kicker {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  padding-left: 0.42em;
+  color: #ffd166;
+  text-shadow: 0 2px 14px rgba(8, 14, 26, 0.85);
+}
+
+.stage-intro-title {
+  font-size: clamp(1.7rem, 4.6vw, 3.1rem);
+  font-weight: 200;
+  letter-spacing: 0.32em;
+  padding-left: 0.32em;
+  color: #ffffff;
+  text-shadow: 0 4px 28px rgba(8, 14, 26, 0.88);
+}
+
+.stage-intro-sub {
+  font-size: 0.64rem;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: rgba(210, 236, 255, 0.9);
+  text-shadow: 0 1px 10px rgba(8, 14, 26, 0.85);
+}
+
+@keyframes wl-stage-intro {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.94);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  76% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -56%) scale(1.03);
+  }
+}
+
+/* ==================== Finish Next Stage & Tour Complete Summary ==================== */
+.finish-next-cta {
+  border-color: rgba(255, 209, 102, 0.92);
+  background: rgba(145, 78, 16, 0.46);
+  color: #fff6dc;
+  font-weight: 600;
+  box-shadow: 0 0 22px rgba(255, 184, 72, 0.28);
+}
+
+.finish-next-cta:hover {
+  background: rgba(214, 122, 30, 0.62);
+  border-color: #ffffff;
+}
+
+.finish-tour-summary {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.68rem 1.35rem;
+  margin-top: 0.25rem;
+  border-radius: 12px;
+  background: rgba(10, 22, 42, 0.62);
+  border: 1px solid rgba(98, 245, 200, 0.45);
+  box-shadow: 0 0 24px rgba(72, 224, 192, 0.18);
+}
+
+.finish-tour-summary.visible {
+  display: flex;
+}
+
+.finish-tour-label {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  color: #84ffdc;
+}
+
+.finish-tour-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.72rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  color: rgba(226, 238, 255, 0.82);
+  font-variant-numeric: tabular-nums;
+}
+
+.finish-tour-row strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.hidden-btn {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .stage-selector {
+    width: min(290px, 88vw);
+  }
+  .stage-card {
+    min-width: 100%;
+    padding: 0.54rem 1rem;
+  }
+}

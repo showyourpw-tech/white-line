@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import {
   ENV_PRESETS,
+  STAGE_BY_ID,
   ALPINE_BIOMES,
   GLACIER_RIVER_PRESET,
+  TWILIGHT_BIOMES,
   createTerrainMaterial,
   createPineMaterial,
   createMistMaterial,
@@ -326,7 +328,8 @@ const GATE_INTERVAL = 115;
 export class TerrainSystem {
   constructor(scene) {
     this.scene = scene;
-    this.mapId = 'ALPINE_PEAK';
+    this.mapId = 'SUNRISE_RIDGE';
+    this.stageMeta = STAGE_BY_ID.SUNRISE_RIDGE;
     this.preset = ENV_PRESETS[0];
     this.terrainMat = createTerrainMaterial();
     this.mistMat = createMistMaterial();
@@ -355,24 +358,35 @@ export class TerrainSystem {
   }
 
   setMap(mapId) {
-    const nextMap = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+    let nextMap = 'SUNRISE_RIDGE';
+    if (mapId === 'GLACIER_RIVER') nextMap = 'GLACIER_RIVER';
+    else if (mapId === 'TWILIGHT_SUMMIT') nextMap = 'TWILIGHT_SUMMIT';
     this.mapId = nextMap;
+    this.stageMeta = STAGE_BY_ID[nextMap];
     if (this.glacierGroup) {
       this.glacierGroup.visible = nextMap === 'GLACIER_RIVER';
     }
     this.reset();
   }
 
+  getGateInterval() {
+    return this.stageMeta?.gateInterval ?? GATE_INTERVAL;
+  }
+
   /**
-   * Returns active 500m biome for ALPINE_PEAK (loops seamlessly every 2,000m in Endless Mode).
+   * Returns active 500m biome for Stage 1 / Stage 3 (loops seamlessly in Endless Mode).
    */
   getBiomeAtDistance(d) {
-    const wrapped = ((Math.max(0, d)) % 2000);
+    if (this.mapId === 'GLACIER_RIVER') {
+      return { index: 0, biome: GLACIER_RIVER_PRESET };
+    }
+    const wrapped = Math.max(0, d) % 2000;
     let idx = 0;
     if (wrapped >= 1500) idx = 3;
     else if (wrapped >= 1000) idx = 2;
     else if (wrapped >= 500) idx = 1;
-    return { index: idx, biome: ALPINE_BIOMES[idx] };
+    const list = this.mapId === 'TWILIGHT_SUMMIT' ? TWILIGHT_BIOMES : ALPINE_BIOMES;
+    return { index: idx, biome: list[idx] };
   }
 
   applyPreset(preset) {
@@ -462,7 +476,19 @@ export class TerrainSystem {
       const organic = (fbm2D(x * 0.09 + 2.1, z * 0.09 - 1.4, 2) - 0.5) * 1.8;
       return smoothstep(hw + 1.4, hw - 1.5, dist + organic) * finishFade;
     }
-    // ALPINE_PEAK: icy center chute in the 1500..2000m ICE CHUTE biome
+    if (this.mapId === 'TWILIGHT_SUMMIT') {
+      // Stage 3 finale: alternating powder snow and glacial ice patches along the summit run
+      if (d < 70) return 0;
+      const finishFade = 1.0 - smoothstep(1945, 1978, d) * (1.0 - smoothstep(2028, 2055, d));
+      const band = Math.sin(d * 0.0175) * 0.5 + 0.5;
+      const iceZone = smoothstep(0.46, 0.72, band);
+      if (iceZone <= 0.01 || finishFade <= 0.01) return 0;
+      const c = this.getCourseCenter(z);
+      const dist = Math.abs(x - c);
+      const organic = (fbm2D(x * 0.07 + 3.1, z * 0.07 - 2.3, 2) - 0.5) * 2.2;
+      return smoothstep(15.0, 5.5, dist + organic) * iceZone * finishFade * 0.94;
+    }
+    // Stage 1 (SUNRISE_RIDGE): keep clean snow with subtle icy streaks in the final 1500..2000m chute
     const wrapped = d % 2000;
     if (wrapped >= 1490 && wrapped <= 2000) {
       const biomeFade = smoothstep(1490, 1560, wrapped) * (1.0 - smoothstep(1930, 1975, wrapped));
@@ -784,20 +810,27 @@ export class TerrainSystem {
   }
 
   getSlalomGateInfo(gateIdx) {
-    const dist = gateIdx * GATE_INTERVAL;
+    const interval = this.getGateInterval();
+    const dist = gateIdx * interval;
     const gz = -dist;
     const isRed = gateIdx % 2 === 1;
     const side = isRed ? 1 : -1;
-    const offset = this.mapId === 'GLACIER_RIVER'
-      ? Math.min(3.5, this.getRiverHalfWidth(gz) * 0.36)
-      : Math.min(5.2, this.getCorridorHalfWidth(gz) * 0.22);
+    let offset;
+    if (this.mapId === 'GLACIER_RIVER') {
+      offset = Math.min(3.5, this.getRiverHalfWidth(gz) * 0.36);
+    } else if (this.mapId === 'TWILIGHT_SUMMIT') {
+      offset = Math.min(6.4, this.getCorridorHalfWidth(gz) * 0.28);
+    } else {
+      offset = Math.min(5.2, this.getCorridorHalfWidth(gz) * 0.22);
+    }
+    const halfSpan = this.stageMeta?.gateHalfSpan ?? 6.8;
     return {
       gateIdx,
       dist,
       z: gz,
       color: isRed ? 'RED' : 'BLUE',
       centerX: this.getCourseCenter(gz) + side * offset,
-      halfSpan: 6.8
+      halfSpan
     };
   }
 
@@ -836,7 +869,7 @@ export class TerrainSystem {
       roughness: 0.5
     });
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 10; i++) {
       const group = new THREE.Group();
       const leftPole = new THREE.Mesh(poleGeo, this._redPoleMat);
       leftPole.castShadow = true;
@@ -968,7 +1001,7 @@ export class TerrainSystem {
     icicleGeo.rotateX(Math.PI);
     const moundGeo = new THREE.SphereGeometry(5.5, 10, 7);
     moundGeo.scale(1.3, 0.34, 1.15);
-    const mistGeo = new THREE.PlaneGeometry(18, 13);
+    const mistGeo = new THREE.PlaneGeometry(24, 16);
 
     for (let i = 0; i < 4; i++) {
       const grp = new THREE.Group();
@@ -1249,6 +1282,74 @@ export class TerrainSystem {
     const glow = new THREE.PointLight('#FFB466', 3.4, 38, 1.4);
     glow.position.set(-4.5, 4.2, 5.8);
     lodge.add(glow);
+    this.lodgeGlowLight = glow;
+
+    // Warm glowing eaves lanterns along front overhang (brightened on Stage 3 TWILIGHT SUMMIT)
+    this.lodgeLanternMat = new THREE.MeshStandardMaterial({
+      color: '#FFE0A3',
+      emissive: '#FFAE42',
+      emissiveIntensity: 1.5,
+      roughness: 0.25
+    });
+    const eavesLanternGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    for (const ex of [-4.2, -1.4, 1.4, 4.2]) {
+      const el = new THREE.Mesh(eavesLanternGeo, this.lodgeLanternMat);
+      el.position.set(ex, 4.9, 4.65);
+      lodge.add(el);
+    }
+
+    // Cozy stone-ring campfire in front-left of the lodge porch
+    this.campfireGroup = new THREE.Group();
+    this.campfireGroup.position.set(-4.8, 0.05, 8.2);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#4A515E', roughness: 0.92 });
+    const stoneGeo = new THREE.DodecahedronGeometry(0.32, 0);
+    for (let s = 0; s < 6; s++) {
+      const ang = (s / 6) * Math.PI * 2;
+      const st = new THREE.Mesh(stoneGeo, stoneMat);
+      st.position.set(Math.cos(ang) * 0.95, 0.14, Math.sin(ang) * 0.95);
+      st.scale.set(1.15, 0.65, 1.0);
+      this.campfireGroup.add(st);
+    }
+    const logGeo = new THREE.CylinderGeometry(0.11, 0.13, 1.45, 6);
+    logGeo.rotateZ(Math.PI * 0.44);
+    for (let l = 0; l < 3; l++) {
+      const lg = new THREE.Mesh(logGeo, darkLogMat);
+      lg.rotation.y = (l / 3) * Math.PI;
+      lg.position.y = 0.22;
+      this.campfireGroup.add(lg);
+    }
+    const emberMat = new THREE.MeshStandardMaterial({
+      color: '#FF5A1F',
+      emissive: '#FF4500',
+      emissiveIntensity: 2.2,
+      roughness: 0.6
+    });
+    const embers = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), emberMat);
+    embers.scale.set(1.15, 0.42, 1.15);
+    embers.position.y = 0.24;
+    this.campfireGroup.add(embers);
+
+    this.campfireFlames = [];
+    const outerFlameMat = new THREE.MeshBasicMaterial({ color: '#FF6B1A', transparent: true, opacity: 0.92 });
+    const innerFlameMat = new THREE.MeshBasicMaterial({ color: '#FFC43D', transparent: true, opacity: 0.95 });
+    const fSpecs = [
+      { r: 0.42, h: 1.45, x: 0.0, z: 0.0, mat: outerFlameMat },
+      { r: 0.28, h: 1.15, x: 0.16, z: -0.08, mat: innerFlameMat },
+      { r: 0.24, h: 0.95, x: -0.15, z: 0.10, mat: outerFlameMat }
+    ];
+    for (const fs of fSpecs) {
+      const fGeo = new THREE.ConeGeometry(fs.r, fs.h, 7);
+      fGeo.translate(0, fs.h * 0.5, 0);
+      const fm = new THREE.Mesh(fGeo, fs.mat);
+      fm.position.set(fs.x, 0.34, fs.z);
+      this.campfireGroup.add(fm);
+      this.campfireFlames.push(fm);
+    }
+
+    this.campfireLight = new THREE.PointLight('#FF8E3C', 4.5, 48, 1.35);
+    this.campfireLight.position.set(0, 1.85, 0);
+    this.campfireGroup.add(this.campfireLight);
+    lodge.add(this.campfireGroup);
 
     this.finishGroup.add(lodge);
     this.finishGroup.frustumCulled = false;
@@ -1263,15 +1364,15 @@ export class TerrainSystem {
 
     const dNow = Math.max(0, -skierZ);
 
-    // 4 pooling semi-frozen waterfalls alternating left & right canyon walls
-    const wfSpacing = 215;
+    // 4 pooling semi-frozen waterfalls alternating left & right canyon walls (tighter Stage 2 pacing)
+    const wfSpacing = 185;
     const firstWf = Math.max(0, Math.floor((dNow - 90) / wfSpacing));
     for (let i = 0; i < this.waterfalls.length; i++) {
       const wf = this.waterfalls[i];
       const slot = firstWf + i;
       if (wf.slotIdx !== slot) {
         wf.slotIdx = slot;
-        const wz = -(115 + slot * wfSpacing);
+        const wz = -(105 + slot * wfSpacing);
         const side = slot % 2 === 0 ? -1 : 1;
         const cX = this.getCourseCenter(wz);
         const bankX = cX + side * (this.getRiverHalfWidth(wz) + 12.0);
@@ -1280,7 +1381,7 @@ export class TerrainSystem {
         wf.group.rotation.y = side < 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
       }
       wf.mist.material = this.mistMat;
-      const pulse = 0.92 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.1;
+      const pulse = 1.0 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.14;
       wf.mist.scale.set(pulse, pulse, 1);
     }
 
@@ -1300,15 +1401,15 @@ export class TerrainSystem {
       }
     }
 
-    // 2 pooling natural rock arches spanning over the river
-    const arSpacing = 620;
+    // 2 pooling natural rock arches spanning over the river (more frequent in Stage 2)
+    const arSpacing = 480;
     const firstAr = Math.max(0, Math.floor((dNow - 110) / arSpacing));
     for (let i = 0; i < this.rockArches.length; i++) {
       const ar = this.rockArches[i];
       const slot = firstAr + i;
       if (ar.slotIdx !== slot) {
         ar.slotIdx = slot;
-        const az = -(340 + slot * arSpacing);
+        const az = -(290 + slot * arSpacing);
         const cX = this.getCourseCenter(az);
         const riverY = this.getHeight(cX, az);
         ar.group.position.set(cX, riverY - 0.8, az);
@@ -1328,6 +1429,27 @@ export class TerrainSystem {
     this.finishGroup.position.set(cX, gY, this.finishZ);
     for (let i = 0; i < this.finishFlags.length; i++) {
       this.finishFlags[i].rotation.y = Math.sin(elapsedTime * 4.8 + i * 1.4) * 0.22;
+    }
+
+    // Animate cozy campfire flames & boost lantern beacon on Stage 3 aurora night
+    const isTwilight = this.mapId === 'TWILIGHT_SUMMIT';
+    if (this.campfireFlames) {
+      for (let i = 0; i < this.campfireFlames.length; i++) {
+        const fm = this.campfireFlames[i];
+        const flickY = 0.88 + Math.sin(elapsedTime * (11.0 + i * 2.7) + i * 1.9) * 0.18;
+        const flickX = 0.92 + Math.cos(elapsedTime * (8.5 + i * 2.1) + i) * 0.10;
+        fm.scale.set(flickX, flickY, flickX);
+      }
+    }
+    if (this.campfireLight) {
+      const baseInt = isTwilight ? 8.2 : 4.5;
+      this.campfireLight.intensity = baseInt + Math.sin(elapsedTime * 13.0) * 0.8 + Math.cos(elapsedTime * 7.3) * 0.45;
+    }
+    if (this.lodgeLanternMat) {
+      this.lodgeLanternMat.emissiveIntensity = isTwilight ? 2.6 : 1.5;
+    }
+    if (this.lodgeGlowLight) {
+      this.lodgeGlowLight.intensity = isTwilight ? 6.0 : 3.4;
     }
   }
 
@@ -1409,7 +1531,7 @@ export class TerrainSystem {
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
       // Keep slalom gate openings completely clear of trees
-      const nearGateIdx = Math.round(d / GATE_INTERVAL);
+      const nearGateIdx = Math.round(d / this.getGateInterval());
       if (nearGateIdx >= 1) {
         const gInfo = this.getSlalomGateInfo(nearGateIdx);
         if (Math.abs(d - gInfo.dist) < 12 && Math.abs(rx - gInfo.centerX) < gInfo.halfSpan + 3.5) {
@@ -1489,7 +1611,7 @@ export class TerrainSystem {
       if (this.isJumpZone(rz) && Math.abs(rx - courseC) < 16.0) continue;
 
       // Keep slalom gate openings completely clear of boulders
-      const nearGateIdx = Math.round(d / GATE_INTERVAL);
+      const nearGateIdx = Math.round(d / this.getGateInterval());
       if (nearGateIdx >= 1) {
         const gInfo = this.getSlalomGateInfo(nearGateIdx);
         if (Math.abs(d - gInfo.dist) < 12 && Math.abs(rx - gInfo.centerX) < gInfo.halfSpan + 3.5) {
@@ -1532,7 +1654,7 @@ export class TerrainSystem {
   }
 
   _updateCheckpointGates(skierZ) {
-    const firstGateIdx = Math.max(1, Math.floor((-skierZ - 25) / GATE_INTERVAL) + 1);
+    const firstGateIdx = Math.max(1, Math.floor((-skierZ - 25) / this.getGateInterval()) + 1);
     for (let i = 0; i < this.gatePool.length; i++) {
       const slot = this.gatePool[i];
       const gateIdx = firstGateIdx + i;

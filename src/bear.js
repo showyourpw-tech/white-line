@@ -301,14 +301,16 @@ export class BearChaser {
     // - Idle/cruising beyond 32m gives elastic catch-up so bear stays stalking in the mirror
     const bonus = preset?.bearSpeedBonus ?? 0;
     const baseBearSpeed = 23.0 + bonus;
+    const isAggressive = bonus >= 3.5;
     const isBoosting = (physics.boostTimer || 0) > 0;
     let targetBearSpeed = baseBearSpeed;
     if (physics.isSliding || physics.speed < 22.0) {
-      targetBearSpeed = baseBearSpeed + 3.4;
-    } else if (!isBoosting && !physics.isTucking && this.gap > 32.0) {
-      targetBearSpeed = baseBearSpeed + Math.min(9.0, (this.gap - 32.0) * 0.65);
+      targetBearSpeed = baseBearSpeed + (isAggressive ? 4.2 : 3.4);
+    } else if (!isBoosting && !physics.isTucking && this.gap > (isAggressive ? 26.0 : 32.0)) {
+      const thresh = isAggressive ? 26.0 : 32.0;
+      targetBearSpeed = baseBearSpeed + Math.min(isAggressive ? 10.5 : 9.0, (this.gap - thresh) * (isAggressive ? 0.78 : 0.65));
     }
-    this.speed = damp(this.speed, targetBearSpeed, 3.2, dt);
+    this.speed = damp(this.speed, targetBearSpeed, isAggressive ? 3.8 : 3.2, dt);
 
     const deltaGap = (physics.speed - this.speed) * dt;
     this.gap = Math.max(0, Math.min(46.0, this.gap + deltaGap));

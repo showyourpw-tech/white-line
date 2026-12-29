@@ -37,7 +37,7 @@ export class SkiPhysics {
     this.callbacks = callbacks;
     this.pb = loadPersonalBest();
     this.preset = ENV_PRESETS[0];
-    this.mapId = 'ALPINE_PEAK';
+    this.mapId = 'SUNRISE_RIDGE';
 
     this.normal = new THREE.Vector3(0, 1, 0);
     this._passedGates = new Set();
@@ -48,7 +48,9 @@ export class SkiPhysics {
   }
 
   setMap(mapId) {
-    this.mapId = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+    if (mapId === 'GLACIER_RIVER') this.mapId = 'GLACIER_RIVER';
+    else if (mapId === 'TWILIGHT_SUMMIT') this.mapId = 'TWILIGHT_SUMMIT';
+    else this.mapId = 'SUNRISE_RIDGE';
   }
 
   applyPreset(preset) {
@@ -88,7 +90,8 @@ export class SkiPhysics {
     this.runTime = 0;
     this.surface = this.terrain.getSurfaceType ? this.terrain.getSurfaceType(0, 0) : 'snow';
     this.biomeIndex = 0;
-    this.biomeName = this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'ALPINE RIDGE';
+    const initialBiome = this.terrain.getBiomeAtDistance ? this.terrain.getBiomeAtDistance(0)?.biome : null;
+    this.biomeName = initialBiome?.name || (this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'SUNRISE RIDGE');
     this.finished = false;
     this.endlessMode = false;
 
@@ -650,8 +653,8 @@ export class SkiPhysics {
       this.topSpeedKmh = this.speedKmh;
     }
 
-    // Biome progression on ALPINE_PEAK (500m per biome, loops past 2000m in Endless Mode)
-    if (this.mapId === 'ALPINE_PEAK' && this.terrain.getBiomeAtDistance) {
+    // Biome progression on SUNRISE_RIDGE & TWILIGHT_SUMMIT (500m per biome, loops past 2000m in Endless Mode)
+    if ((this.mapId === 'SUNRISE_RIDGE' || this.mapId === 'TWILIGHT_SUMMIT') && this.terrain.getBiomeAtDistance) {
       const { index, biome } = this.terrain.getBiomeAtDistance(this.distance);
       if (index !== this.biomeIndex) {
         this.biomeIndex = index;
@@ -694,7 +697,12 @@ export class SkiPhysics {
   }
 
   _getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult) {
-    const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55; // 200 km/h Alpine, 215 km/h Glacier ice
+    let absCap = 55.55; // 200 km/h Stage 1 & Stage 3 snow
+    if (isGlacier) {
+      absCap = isIce ? 59.72 : 34.0; // 215 km/h Stage 2 Glacier ice, slower snowbank
+    } else if (this.mapId === 'TWILIGHT_SUMMIT' && isIce) {
+      absCap = 57.78; // 208 km/h Stage 3 ice patches
+    }
     const baseCap = (this.isTucking ? 45.0 : 37.0) * sScale * surfSpeedMult;
     const boostMult = 1 + 0.16 * this.boostIntensity;
     return Math.min(absCap, baseCap * boostMult);
@@ -711,7 +719,12 @@ export class SkiPhysics {
     const fwdZ = -Math.cos(this.heading);
     const isGlacier = this.mapId === 'GLACIER_RIVER';
     const isIce = this.surface === 'ice';
-    const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55;
+    let absCap = 55.55;
+    if (isGlacier) {
+      absCap = isIce ? 59.72 : 34.0;
+    } else if (this.mapId === 'TWILIGHT_SUMMIT' && isIce) {
+      absCap = 57.78;
+    }
     this.vx += fwdX * 3.6;
     this.vz += fwdZ * 3.6;
     const hSpd = Math.hypot(this.vx, this.vz);

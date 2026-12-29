@@ -173,7 +173,9 @@ export class GhostSystem {
   }
 
   loadMap(mapId) {
-    this.mapId = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
+    if (mapId === 'GLACIER_RIVER') this.mapId = 'GLACIER_RIVER';
+    else if (mapId === 'TWILIGHT_SUMMIT') this.mapId = 'TWILIGHT_SUMMIT';
+    else this.mapId = 'SUNRISE_RIDGE';
     this.pbData = loadGhostPb(this.mapId);
     this.group.visible = false;
     this.active = false;

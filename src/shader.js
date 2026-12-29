@@ -186,44 +186,84 @@ export function pickRandomPreset(excludeId = null) {
   return pool[Math.floor(Math.random() * pool.length)] || ENV_PRESETS[0];
 }
 
-export const MAPS = {
-  ALPINE_PEAK: {
-    id: 'ALPINE_PEAK',
-    name: 'ALPINE PEAK',
-    subtitle: 'SKIS · 4 BIOMES',
-    equipment: 'ski'
+export const STAGES = [
+  {
+    id: 'SUNRISE_RIDGE',
+    stageNum: 1,
+    shortCode: 'S1',
+    name: 'SUNRISE RIDGE',
+    subtitle: 'SKIS · ALPINE PEAK',
+    equipment: 'ski',
+    length: 2000,
+    gateInterval: 118,
+    gateHalfSpan: 7.4,
+    bearAggression: 1.0
   },
-  GLACIER_RIVER: {
+  {
     id: 'GLACIER_RIVER',
+    stageNum: 2,
+    shortCode: 'S2',
     name: 'GLACIER RIVER',
     subtitle: 'SKATES · ICE CANYON',
-    equipment: 'skate'
+    equipment: 'skate',
+    length: 2000,
+    gateInterval: 115,
+    gateHalfSpan: 6.6,
+    bearAggression: 1.25
+  },
+  {
+    id: 'TWILIGHT_SUMMIT',
+    stageNum: 3,
+    shortCode: 'S3',
+    name: 'TWILIGHT SUMMIT',
+    subtitle: 'FINALE · AURORA & ICE',
+    equipment: 'ski',
+    length: 2000,
+    gateInterval: 82,
+    gateHalfSpan: 6.1,
+    bearAggression: 1.48
   }
+];
+
+export const STAGE_BY_ID = Object.fromEntries(STAGES.map((s) => [s.id, s]));
+
+export const MAPS = {
+  ...STAGE_BY_ID,
+  ALPINE_PEAK: STAGE_BY_ID.SUNRISE_RIDGE
 };
 
 /**
- * 4 seamless distance biomes for ALPINE PEAK (500m each, looping in Endless Mode).
+ * Stage 1 (SUNRISE RIDGE): 4 seamless golden-morning-to-daylight biomes (500m each).
  */
 export const ALPINE_BIOMES = [
   {
     ...ENV_PRESETS[0],
-    id: 'ALPINE_RIDGE',
-    name: 'ALPINE RIDGE',
+    id: 'SUNRISE_RIDGE',
+    name: 'SUNRISE RIDGE',
     startDist: 0,
     endDist: 500,
-    fogDensity: 0.00125,
+    sunDir: [0.46, 0.17, -0.87],
+    sunColor: '#FFB26B',
+    sunIntensity: 2.65,
+    skyZenith: '#2055A2',
+    skyMid: '#5D9BD8',
+    skyRose: '#F4BA84',
+    fogColor: '#E8CBB4',
+    fogDensity: 0.0012,
     corridorScale: 1.18,
     treeDensity: 0.78,
-    boulderDensity: 0.8,
+    boulderDensity: 0.78,
     kickerSpacing: 170,
-    kickerHeight: 2.6,
-    spindriftCount: 450,
+    kickerHeight: 2.65,
+    spindriftCount: 440,
     spindriftFall: 1.2,
     spindriftWindX: -8.5,
     gravityScale: 1.0,
     dragScale: 1.0,
     maxSpeedScale: 1.0,
-    bearSpeedBonus: 0
+    bearSpeedBonus: 0.0,
+    auroraIntensity: 0,
+    starIntensity: 0
   },
   {
     ...ENV_PRESETS[0],
@@ -231,27 +271,33 @@ export const ALPINE_BIOMES = [
     name: 'PINE FOREST',
     startDist: 500,
     endDist: 1000,
-    sunDir: [0.38, 0.22, -0.90],
-    sunColor: '#F7B46E',
-    sunIntensity: 2.35,
-    hemiIntensity: 1.12,
-    fogColor: '#D6C4B6',
-    fogDensity: 0.00155,
-    skyZenith: '#205194',
-    skyMid: '#558EC9',
-    skyRose: '#E5B286',
-    corridorScale: 0.86,
-    treeDensity: 1.52,
-    boulderDensity: 1.0,
+    sunDir: [0.34, 0.29, -0.89],
+    sunColor: '#FFD6A4',
+    sunIntensity: 2.55,
+    hemiSky: '#86C2F6',
+    hemiGround: '#C8D8EA',
+    hemiIntensity: 1.28,
+    fogColor: '#DAE4EE',
+    fogDensity: 0.00135,
+    skyZenith: '#1E5CA8',
+    skyMid: '#64A2DF',
+    skyRose: '#D4E0EE',
+    snowLit: '#EEF4FA',
+    snowCool: '#9BB9D8',
+    corridorScale: 0.96,
+    treeDensity: 1.28,
+    boulderDensity: 0.92,
     kickerSpacing: 175,
     kickerHeight: 2.5,
-    spindriftCount: 600,
-    spindriftFall: 1.6,
-    spindriftWindX: -10.0,
+    spindriftCount: 540,
+    spindriftFall: 1.5,
+    spindriftWindX: -9.5,
     gravityScale: 1.02,
     dragScale: 0.98,
     maxSpeedScale: 1.02,
-    bearSpeedBonus: 0.6
+    bearSpeedBonus: 0.3,
+    auroraIntensity: 0,
+    starIntensity: 0
   },
   {
     ...ENV_PRESETS[1],
@@ -259,45 +305,56 @@ export const ALPINE_BIOMES = [
     name: 'BLIZZARD CANYON',
     startDist: 1000,
     endDist: 1500,
-    fogDensity: 0.0034,
-    corridorScale: 0.92,
-    treeDensity: 1.05,
-    boulderDensity: 1.75,
-    kickerSpacing: 118,
-    kickerHeight: 3.1,
-    spindriftCount: 1450,
-    spindriftFall: 5.8,
-    spindriftWindX: -15.5,
-    spindriftSizeScale: 1.32,
-    gravityScale: 1.0,
-    dragScale: 1.02,
-    maxSpeedScale: 0.98,
-    bearSpeedBonus: 0.0
+    fogDensity: 0.0029,
+    corridorScale: 0.95,
+    treeDensity: 1.02,
+    boulderDensity: 1.5,
+    kickerSpacing: 128,
+    kickerHeight: 3.0,
+    spindriftCount: 1250,
+    spindriftFall: 5.0,
+    spindriftWindX: -14.0,
+    spindriftSizeScale: 1.25,
+    gravityScale: 1.01,
+    dragScale: 1.01,
+    maxSpeedScale: 0.99,
+    bearSpeedBonus: 0.4,
+    auroraIntensity: 0,
+    starIntensity: 0
   },
   {
-    ...ENV_PRESETS[3],
-    id: 'ICE_CHUTE',
-    name: 'ICE CHUTE',
+    ...ENV_PRESETS[0],
+    id: 'HIGH_CHUTE',
+    name: 'HIGH CHUTE',
     startDist: 1500,
     endDist: 2000,
-    fogDensity: 0.0016,
-    corridorScale: 0.96,
-    treeDensity: 0.95,
-    boulderDensity: 1.2,
-    kickerSpacing: 145,
-    kickerHeight: 3.2,
-    spindriftCount: 760,
-    spindriftFall: 2.2,
-    spindriftWindX: -12.5,
-    gravityScale: 1.18,
-    dragScale: 0.84,
-    maxSpeedScale: 1.16,
-    bearSpeedBonus: 3.5
+    sunDir: [0.50, 0.16, -0.85],
+    sunColor: '#FFA866',
+    sunIntensity: 2.60,
+    fogColor: '#E2C4AE',
+    fogDensity: 0.0014,
+    skyZenith: '#204B90',
+    skyMid: '#568AC2',
+    skyRose: '#EBAC7E',
+    corridorScale: 0.98,
+    treeDensity: 0.92,
+    boulderDensity: 1.15,
+    kickerSpacing: 148,
+    kickerHeight: 3.1,
+    spindriftCount: 680,
+    spindriftFall: 2.0,
+    spindriftWindX: -11.5,
+    gravityScale: 1.14,
+    dragScale: 0.88,
+    maxSpeedScale: 1.12,
+    bearSpeedBonus: 0.8,
+    auroraIntensity: 0,
+    starIntensity: 0
   }
 ];
 
 /**
- * Signature GLACIER RIVER golden-hour backlit canyon preset (inspired by turquoise ice gorge + waterfalls).
+ * Stage 2 (GLACIER RIVER): golden-hour backlit turquoise ice canyon + faster bear chase.
  */
 export const GLACIER_RIVER_PRESET = {
   id: 'GLACIER_RIVER',
@@ -337,8 +394,196 @@ export const GLACIER_RIVER_PRESET = {
   dragScale: 0.96,
   maxSpeedScale: 1.05,
   startSpeed: 12.2,
-  bearSpeedBonus: 1.4
+  bearSpeedBonus: 2.6,
+  auroraIntensity: 0,
+  starIntensity: 0
 };
+
+/**
+ * Stage 3 (TWILIGHT SUMMIT): purple-crimson sunset -> aurora night sky + blizzard + aggressive bear.
+ */
+export const TWILIGHT_BIOMES = [
+  {
+    ...ENV_PRESETS[3],
+    id: 'CRIMSON_DUSK',
+    name: 'CRIMSON DUSK',
+    startDist: 0,
+    endDist: 500,
+    sunDir: [0.48, 0.10, -0.87],
+    sunColor: '#FF7868',
+    sunIntensity: 2.15,
+    sunCore: '#FFD4CC',
+    hemiSky: '#686CC2',
+    hemiGround: '#6B74A6',
+    hemiIntensity: 1.24,
+    fillColor: '#8B7AE0',
+    fillIntensity: 0.44,
+    skyZenith: '#1B1646',
+    skyMid: '#4C286D',
+    skyRose: '#DF5D7D',
+    fogColor: '#8B5A7E',
+    fogDensity: 0.00165,
+    shadowBlue: '#4C5294',
+    exposure: 1.03,
+    snowLit: '#EBDFEC',
+    snowCool: '#7B80B8',
+    mistTop: '#E2849E',
+    mistBottom: '#6D6CA8',
+    sprayRim: '#FFB8C8',
+    sprayCore: '#EAE6F8',
+    corridorScale: 0.96,
+    treeDensity: 1.12,
+    boulderDensity: 1.25,
+    kickerSpacing: 150,
+    kickerHeight: 3.1,
+    spindriftCount: 1050,
+    spindriftFall: 3.4,
+    spindriftWindX: -12.5,
+    spindriftSizeScale: 1.12,
+    gravityScale: 1.14,
+    dragScale: 0.88,
+    maxSpeedScale: 1.12,
+    startSpeed: 13.0,
+    bearSpeedBonus: 3.8,
+    auroraIntensity: 0.18,
+    starIntensity: 0.28
+  },
+  {
+    ...ENV_PRESETS[3],
+    id: 'AURORA_RIDGE',
+    name: 'AURORA RIDGE',
+    startDist: 500,
+    endDist: 1000,
+    sunDir: [0.35, 0.18, -0.92],
+    sunColor: '#90B8F0',
+    sunIntensity: 1.85,
+    sunCore: '#D6EBFF',
+    hemiSky: '#5882C8',
+    hemiGround: '#546894',
+    hemiIntensity: 1.22,
+    fillColor: '#4EE2B8',
+    fillIntensity: 0.42,
+    skyZenith: '#0C1238',
+    skyMid: '#1F2C68',
+    skyRose: '#6C3D7A',
+    fogColor: '#4E4B78',
+    fogDensity: 0.0019,
+    shadowBlue: '#3D5082',
+    exposure: 1.05,
+    snowLit: '#DFEAF6',
+    snowCool: '#6B7FAF',
+    mistTop: '#64C8B8',
+    mistBottom: '#4E5C8E',
+    sprayRim: '#8BF2DC',
+    sprayCore: '#E6F4FF',
+    corridorScale: 0.90,
+    treeDensity: 1.22,
+    boulderDensity: 1.4,
+    kickerSpacing: 138,
+    kickerHeight: 3.2,
+    spindriftCount: 1450,
+    spindriftFall: 5.0,
+    spindriftWindX: -14.5,
+    spindriftSizeScale: 1.22,
+    gravityScale: 1.16,
+    dragScale: 0.87,
+    maxSpeedScale: 1.14,
+    startSpeed: 13.0,
+    bearSpeedBonus: 4.1,
+    auroraIntensity: 0.72,
+    starIntensity: 0.75
+  },
+  {
+    ...ENV_PRESETS[3],
+    id: 'POLAR_STORM',
+    name: 'POLAR STORM',
+    startDist: 1000,
+    endDist: 1500,
+    sunDir: [0.22, 0.24, -0.95],
+    sunColor: '#88E6CE',
+    sunIntensity: 1.75,
+    sunCore: '#DCFFF6',
+    hemiSky: '#5C90C4',
+    hemiGround: '#506A8E',
+    hemiIntensity: 1.24,
+    fillColor: '#46E6C2',
+    fillIntensity: 0.48,
+    skyZenith: '#060C24',
+    skyMid: '#10224A',
+    skyRose: '#24526E',
+    fogColor: '#2B425E',
+    fogDensity: 0.0026,
+    shadowBlue: '#334C74',
+    exposure: 1.06,
+    snowLit: '#DCEBF8',
+    snowCool: '#6B88B4',
+    mistTop: '#56D4C2',
+    mistBottom: '#345276',
+    sprayRim: '#80FFE0',
+    sprayCore: '#E8F7FF',
+    corridorScale: 0.86,
+    treeDensity: 1.18,
+    boulderDensity: 1.55,
+    kickerSpacing: 130,
+    kickerHeight: 3.1,
+    spindriftCount: 1750,
+    spindriftFall: 6.4,
+    spindriftWindX: -16.5,
+    spindriftSizeScale: 1.32,
+    gravityScale: 1.18,
+    dragScale: 0.86,
+    maxSpeedScale: 1.15,
+    startSpeed: 13.0,
+    bearSpeedBonus: 4.4,
+    auroraIntensity: 1.0,
+    starIntensity: 1.0
+  },
+  {
+    ...ENV_PRESETS[3],
+    id: 'SUMMIT_DESCENT',
+    name: 'SUMMIT DESCENT',
+    startDist: 1500,
+    endDist: 2000,
+    sunDir: [0.30, 0.22, -0.93],
+    sunColor: '#9AF0D4',
+    sunIntensity: 1.82,
+    sunCore: '#E2FFF5',
+    hemiSky: '#6096C8',
+    hemiGround: '#546E94',
+    hemiIntensity: 1.26,
+    fillColor: '#56E6CA',
+    fillIntensity: 0.50,
+    skyZenith: '#050A1F',
+    skyMid: '#11254E',
+    skyRose: '#2A4E6E',
+    fogColor: '#2F4664',
+    fogDensity: 0.0018,
+    shadowBlue: '#354F78',
+    exposure: 1.06,
+    snowLit: '#E2EFFA',
+    snowCool: '#708DB8',
+    mistTop: '#64E6CE',
+    mistBottom: '#3A587D',
+    sprayRim: '#94FFE4',
+    sprayCore: '#EEFAFF',
+    corridorScale: 0.92,
+    treeDensity: 1.05,
+    boulderDensity: 1.35,
+    kickerSpacing: 142,
+    kickerHeight: 3.3,
+    spindriftCount: 1200,
+    spindriftFall: 3.8,
+    spindriftWindX: -13.5,
+    spindriftSizeScale: 1.16,
+    gravityScale: 1.20,
+    dragScale: 0.85,
+    maxSpeedScale: 1.16,
+    startSpeed: 13.0,
+    bearSpeedBonus: 4.8,
+    auroraIntensity: 1.0,
+    starIntensity: 1.0
+  }
+];
 
 function _makeCanvas(size) {
   if (typeof document === 'undefined') return null;
@@ -530,7 +775,9 @@ export function createSkyDome() {
       uHorizon: { value: FOG_COLOR.clone() },
       uSunColor: { value: SUN_COLOR.clone() },
       uSunCore: { value: SUN_CORE_COLOR.clone() },
-      uTime: { value: 0 }
+      uTime: { value: 0 },
+      uAuroraIntensity: { value: 0 },
+      uStarIntensity: { value: 0 }
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -549,25 +796,39 @@ export function createSkyDome() {
       uniform vec3 uSunColor;
       uniform vec3 uSunCore;
       uniform float uTime;
+      uniform float uAuroraIntensity;
+      uniform float uStarIntensity;
       varying vec3 vDir;
 
       ${GLSL_NOISE_LIB}
+
+      float wlStarLayer(vec2 uv, float threshold, float dotRadius) {
+        vec2 cell = floor(uv);
+        vec2 local = fract(uv) - 0.5;
+        float h = wlHash21(cell);
+        if (h < threshold) return 0.0;
+        vec2 jitter = vec2(wlHash21(cell + vec2(17.3, 9.1)) - 0.5, wlHash21(cell + vec2(4.7, 29.4)) - 0.5) * 0.55;
+        float dist = length(local - jitter);
+        float twinkle = 0.65 + 0.35 * sin(uTime * 2.4 + h * 40.0);
+        return smoothstep(dotRadius, 0.0, dist) * twinkle;
+      }
 
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
 
-        // Rich non-clipping apricot-gold horizon -> alpine blue zenith
+        // Rich non-clipping horizon -> zenith sky gradient
         vec3 col = mix(uHorizon, uRose, smoothstep(0.0, 0.14, h));
         col = mix(col, uMid, smoothstep(0.11, 0.42, h));
         col = mix(col, uZenith, smoothstep(0.38, 0.92, h));
 
-        // Tamed golden atmospheric glow around sun azimuth
+        // Tamed atmospheric glow around sun/moon azimuth
         float sunCos = max(dot(d, normalize(uSunDir)), 0.0);
+        float nightFade = 1.0 - smoothstep(0.25, 0.85, uAuroraIntensity) * 0.55;
         float horizonGlow = exp(-h * 4.6);
-        col += uSunColor * horizonGlow * (0.12 + pow(sunCos, 2.2) * 0.30);
+        col += uSunColor * horizonGlow * (0.12 + pow(sunCos, 2.2) * 0.30) * nightFade;
 
-        // Soft sunlit cream-gold cirrus clouds
+        // Soft sunlit cream-gold cirrus clouds (faded smoothly on aurora night sky)
         if (d.y > 0.03) {
           vec2 cloudUv = d.xz / (d.y + 0.19) * 1.35;
           cloudUv += vec2(uTime * 0.0035, -uTime * 0.0012);
@@ -576,18 +837,59 @@ export function createSkyDome() {
           float cloud = smoothstep(0.49, 0.80, c1 * 0.72 + c2 * 0.28);
           float cloudFade = smoothstep(0.03, 0.20, d.y) * smoothstep(0.92, 0.28, d.y);
           vec3 cloudCol = mix(vec3(0.94, 0.80, 0.68), uSunCore, pow(sunCos, 2.6) * 0.72);
-          col = mix(col, cloudCol, cloud * cloudFade * 0.44);
+          col = mix(col, cloudCol, cloud * cloudFade * 0.44 * nightFade);
         }
 
-        // Restrained golden-hour Mie corona & crisp sun disk (zero top-right white clipping)
-        float coronaWide = pow(sunCos, 9.0) * 0.22;
-        float coronaTight = pow(sunCos, 64.0) * 0.48;
-        float sunDisk = smoothstep(0.9989, 0.9995, sunCos);
+        // Procedural Starfield for Stage 3 TWILIGHT SUMMIT
+        if (uStarIntensity > 0.01 && d.y > 0.02) {
+          vec2 skyUv = d.xz / (d.y + 0.35);
+          float starFade = smoothstep(0.02, 0.22, d.y);
+          float s1 = wlStarLayer(skyUv * 38.0, 0.90, 0.14);
+          float s2 = wlStarLayer(skyUv * 74.0 + vec2(11.3, 5.7), 0.915, 0.16);
+          float sHue = wlHash21(floor(skyUv * 38.0) + vec2(2.7, 8.4));
+          vec3 starCol = mix(vec3(0.76, 0.92, 1.0), vec3(1.0, 0.93, 0.78), sHue);
+          col += starCol * (s1 * 0.95 + s2 * 0.68) * starFade * uStarIntensity;
+        }
+
+        // Procedural Aurora Borealis Curtain Ribbons for Stage 3 TWILIGHT SUMMIT
+        if (uAuroraIntensity > 0.01 && d.y > 0.04 && d.y < 0.82) {
+          float az = atan(d.x, -d.z);
+          float bandMask = smoothstep(0.06, 0.22, h) * smoothstep(0.78, 0.26, h);
+
+          // Ribbon 1: broad emerald-cyan-violet curtain across northern/downhill sky
+          float wave1 = sin(az * 2.6 + uTime * 0.24) * 0.085 + sin(az * 5.1 - uTime * 0.16) * 0.045;
+          float n1 = wlFbm(vec2(az * 2.4 + uTime * 0.05, h * 3.0 - uTime * 0.03));
+          float ray1 = 0.52 + 0.48 * sin(az * 18.0 + n1 * 7.0 + uTime * 0.45);
+          float vDist1 = h - (0.24 + wave1 + (n1 - 0.5) * 0.10);
+          float curtain1 = exp(-pow(max(vDist1, -vDist1 * 3.2) * 8.2, 2.0)) * smoothstep(-0.08, 0.05, vDist1);
+          float grad1 = clamp(vDist1 * 4.5 + 0.25, 0.0, 1.0);
+          vec3 aCol1 = mix(vec3(0.16, 0.95, 0.68), vec3(0.22, 0.80, 1.0), smoothstep(0.0, 0.55, grad1));
+          aCol1 = mix(aCol1, vec3(0.68, 0.34, 0.96), smoothstep(0.45, 1.0, grad1));
+
+          // Ribbon 2: secondary sweeping veil higher and offset
+          float wave2 = cos(az * 2.1 - uTime * 0.19) * 0.095 + sin(az * 4.3 + uTime * 0.22) * 0.04;
+          float n2 = wlFbm(vec2(az * 3.1 - uTime * 0.04, h * 2.6 + 4.3));
+          float ray2 = 0.5 + 0.5 * cos(az * 14.0 - n2 * 6.0 - uTime * 0.38);
+          float vDist2 = h - (0.37 + wave2 + (n2 - 0.5) * 0.12);
+          float curtain2 = exp(-pow(max(vDist2, -vDist2 * 3.0) * 7.5, 2.0)) * smoothstep(-0.09, 0.06, vDist2);
+          float grad2 = clamp(vDist2 * 4.0 + 0.3, 0.0, 1.0);
+          vec3 aCol2 = mix(vec3(0.20, 0.90, 0.78), vec3(0.68, 0.34, 0.96), smoothstep(0.2, 0.95, grad2));
+
+          float facing = smoothstep(-0.85, 0.35, -d.z); // Strongest across downhill skyline
+          vec3 aurora = (aCol1 * curtain1 * ray1 * 0.92 + aCol2 * curtain2 * ray2 * 0.68);
+          col += aurora * bandMask * (0.45 + 0.55 * facing) * uAuroraIntensity;
+        }
+
+        // Restrained golden-hour Mie corona & crisp sun disk (softened into polar glow on aurora nights)
+        float diskScale = mix(1.0, 0.26, smoothstep(0.25, 0.75, uAuroraIntensity));
+        float coronaWide = pow(sunCos, 9.0) * 0.22 * mix(1.0, 0.42, uAuroraIntensity);
+        float coronaTight = pow(sunCos, 64.0) * 0.48 * diskScale;
+        float sunDisk = smoothstep(0.9989, 0.9995, sunCos) * diskScale;
         col += uSunColor * (coronaWide + coronaTight);
         col = mix(col, uSunCore * 1.12, sunDisk);
 
         if (d.y < 0.0) {
-          col = mix(uHorizon, vec3(0.70, 0.79, 0.88), smoothstep(0.0, -0.45, d.y));
+          col = mix(uHorizon, mix(vec3(0.70, 0.79, 0.88), vec3(0.14, 0.20, 0.34), uAuroraIntensity * 0.75), smoothstep(0.0, -0.45, d.y));
         }
 
         gl_FragColor = vec4(col, 1.0);

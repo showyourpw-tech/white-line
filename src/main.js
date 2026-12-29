@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import {
-  MAPS,
+  STAGES,
+  STAGE_BY_ID,
   ALPINE_BIOMES,
   GLACIER_RIVER_PRESET,
+  TWILIGHT_BIOMES,
   createSkyDome
 } from './shader.js';
 import { TerrainSystem } from './terrain.js';
@@ -14,27 +16,16 @@ import { AudioEngine } from './audio.js';
 import { UIController } from './ui.js';
 import { BearChaser } from './bear.js';
 import { GhostSystem } from './ghost.js';
+import { TourManager } from './tour.js';
 
 const FIXED_DT = 1 / 60;
 const SHADOW_MAP_SIZE = 2048;
 const SHADOW_SPAN = 42;
-const MAP_STORAGE_KEY = 'whiteline_map_v1';
 
-function loadSavedMap() {
-  try {
-    const val = localStorage.getItem(MAP_STORAGE_KEY);
-    return val === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
-  } catch {
-    return 'ALPINE_PEAK';
-  }
-}
-
-function saveMap(mapId) {
-  try {
-    localStorage.setItem(MAP_STORAGE_KEY, mapId);
-  } catch {
-    // Ignore storage quota or private mode failures
-  }
+function getInitialPresetForStage(stageId) {
+  if (stageId === 'GLACIER_RIVER') return GLACIER_RIVER_PRESET;
+  if (stageId === 'TWILIGHT_SUMMIT') return TWILIGHT_BIOMES[0];
+  return ALPINE_BIOMES[0];
 }
 
 function init() {
@@ -107,8 +98,9 @@ function init() {
   const effects = new EffectsSystem(scene, terrain);
   const camCtrl = new CameraController(camera, terrain, skier);
 
-  let selectedMapId = loadSavedMap();
-  let currentPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+  const tour = new TourManager();
+  let selectedStageId = tour.state.selectedStageId;
+  let currentPreset = getInitialPresetForStage(selectedStageId);
   let targetPreset = currentPreset;
   const activeSunDir = new THREE.Vector3(...currentPreset.sunDir).normalize();
   const _targetSunDir = new THREE.Vector3();
@@ -125,8 +117,27 @@ function init() {
 
   const ui = new UIController({
     onUnlockAudio: () => audio.unlock(),
-    onPlay: () => startRun(),
-    onRestart: () => restartRun(),
+    onPlay: () => {
+      if (selectedStageId === 'SUNRISE_RIDGE') tour.resetSession();
+      startStageRun(selectedStageId);
+    },
+    onRestart: () => startStageRun(selectedStageId),
+    onRetryStage: () => startStageRun(selectedStageId),
+    onNextStage: () => {
+      const nextId = tour.getNextStageId(selectedStageId);
+      if (nextId) {
+        tour.selectStage(nextId);
+        startStageRun(nextId);
+      } else {
+        tour.resetSession();
+        startStageRun('SUNRISE_RIDGE');
+      }
+    },
+    onPlayAgainTour: () => {
+      tour.resetSession();
+      tour.selectStage('SUNRISE_RIDGE');
+      startStageRun('SUNRISE_RIDGE');
+    },
     onMainMenu: () => returnToTitle(),
     onContinueEndless: () => {
       physics.continueEndless();
@@ -135,16 +146,30 @@ function init() {
       ui.showCallout('ENDLESS MODE');
       ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
     },
-    onSelectMap: (mapId) => {
-      applyMapSelection(mapId);
-    },
-    onCyclePreset: () => {
-      if (selectedMapId === 'GLACIER_RIVER') {
-        applyMapSelection('ALPINE_PEAK');
+    onSelectStage: (stageId) => {
+      if (!tour.isUnlocked(stageId)) {
+        ui.pulseLockedStage(stageId);
+        ui.showCallout('CLEAR PREVIOUS STAGE');
         return;
       }
-      const idx = ALPINE_BIOMES.findIndex((p) => p.id === currentPreset.id);
-      const next = ALPINE_BIOMES[(idx + 1) % ALPINE_BIOMES.length];
+      applyStageSelection(stageId);
+    },
+    onToggleAllUnlock: () => {
+      const next = tour.setAllUnlock(!tour.state.allUnlock);
+      selectedStageId = tour.state.selectedStageId;
+      ui.setAllUnlock(next);
+      ui.updateStageCards(tour.state, selectedStageId);
+      ui.showCallout(next ? 'ALL STAGES UNLOCKED' : 'PROGRESSION LOCK ON');
+    },
+    onCyclePreset: () => {
+      if (selectedStageId === 'GLACIER_RIVER') {
+        if (tour.isUnlocked('TWILIGHT_SUMMIT')) applyStageSelection('TWILIGHT_SUMMIT');
+        else applyStageSelection('SUNRISE_RIDGE');
+        return;
+      }
+      const list = selectedStageId === 'TWILIGHT_SUMMIT' ? TWILIGHT_BIOMES : ALPINE_BIOMES;
+      const idx = list.findIndex((p) => p.id === currentPreset.id);
+      const next = list[(idx + 1) % list.length];
       applyEnvironmentPreset(next, false);
     },
     onTogglePause: () => {
@@ -245,18 +270,30 @@ function init() {
     },
     onFinish: (summary) => {
       ghost.saveIfBest({
-        mapId: selectedMapId,
+        mapId: selectedStageId,
         distance: summary.dist,
         finished: true,
         runTime: summary.runTime
       });
+      const { newPb } = tour.recordStageClear(selectedStageId, {
+        runTime: summary.runTime,
+        score: summary.score,
+        topSpeed: summary.topSpeed,
+        maxCombo: summary.maxCombo,
+        distance: summary.dist
+      });
+      ui.updateStageCards(tour.state, selectedStageId);
       audio.playFinish();
       camCtrl.setMode('CHASE');
       skier.setViewMode('CHASE');
       appMode = 'FINISHED';
+      const isFinalStage = selectedStageId === 'TWILIGHT_SUMMIT';
       ui.showFinish({
         ...summary,
-        mapName: MAPS[selectedMapId]?.name || selectedMapId
+        newPb: Boolean(newPb || summary.newPb),
+        stageMeta: STAGE_BY_ID[selectedStageId],
+        isFinalStage,
+        tourSummary: isFinalStage ? tour.getTourSummary() : null
       });
     },
     onCheckpoint: (gatePts, combo, color) => {
@@ -266,11 +303,13 @@ function init() {
     },
     onCrash: (dist, topSpeed, maxCombo, newPb, reason = 'WIPEOUT', score = 0) => {
       ghost.saveIfBest({
-        mapId: selectedMapId,
+        mapId: selectedStageId,
         distance: dist,
         finished: false,
         runTime: physics.runTime
       });
+      tour.recordAttempt(selectedStageId, { distance: dist, topSpeed, score, maxCombo });
+      ui.updateStageCards(tour.state, selectedStageId);
       audio.playCrash();
       effects.emitCrashBurst(physics.x, physics.y, physics.z, physics.surface === 'ice');
       camCtrl.setMode('CHASE');
@@ -307,6 +346,8 @@ function init() {
     su.uHorizon.value.set(preset.fogColor);
     su.uSunColor.value.set(preset.sunColor);
     su.uSunCore.value.set(preset.sunCore);
+    su.uAuroraIntensity.value = preset.auroraIntensity ?? 0;
+    su.uStarIntensity.value = preset.starIntensity ?? 0;
 
     if (snapTerrain) {
       terrain.applyPreset(preset);
@@ -356,6 +397,10 @@ function init() {
     su.uHorizon.value.copy(scene.fog.color);
     su.uSunColor.value.copy(sunLight.color);
     su.uSunCore.value.lerp(_tmpCol.set(target.sunCore), t);
+    const tAurora = target.auroraIntensity ?? 0;
+    const tStars = target.starIntensity ?? 0;
+    su.uAuroraIntensity.value += (tAurora - su.uAuroraIntensity.value) * t;
+    su.uStarIntensity.value += (tStars - su.uStarIntensity.value) * t;
 
     const tu = terrain.terrainMat.userData.uniforms;
     tu.uWlSunDir.value.copy(activeSunDir);
@@ -377,18 +422,19 @@ function init() {
     du.uSnowColor.value.copy(tu.uWlSnowLit.value);
   }
 
-  function applyMapSelection(mapId) {
-    selectedMapId = mapId === 'GLACIER_RIVER' ? 'GLACIER_RIVER' : 'ALPINE_PEAK';
-    saveMap(selectedMapId);
-    const meta = MAPS[selectedMapId];
-    terrain.setMap(selectedMapId);
-    physics.setMap(selectedMapId);
+  function applyStageSelection(stageId) {
+    tour.selectStage(stageId);
+    selectedStageId = tour.state.selectedStageId;
+    const meta = STAGE_BY_ID[selectedStageId];
+    terrain.setMap(selectedStageId);
+    physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
-    ghost.loadMap(selectedMapId);
+    ghost.loadMap(selectedStageId);
     ghost.setEquipmentMode(meta.equipment);
-    const initialPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
+    const initialPreset = getInitialPresetForStage(selectedStageId);
     applyEnvironmentPreset(initialPreset, true);
-    ui.setSelectedMap(selectedMapId);
+    ui.updateStageCards(tour.state, selectedStageId);
+    ui.setStageHud(meta, tour.getStageRecord(selectedStageId));
     physics.reset();
     effects.reset();
     bear.reset(physics);
@@ -397,20 +443,24 @@ function init() {
     }
   }
 
-  // Apply saved map & initial atmosphere on boot
-  applyMapSelection(selectedMapId);
+  // Apply saved stage & initial atmosphere on boot
+  applyStageSelection(selectedStageId);
+  ui.setAllUnlock(tour.state.allUnlock);
   ui.setBearChaseEnabled(bear.enabled);
   ui.setGhostEnabled(ghost.enabled);
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
-  function startRun() {
-    const startPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
-    terrain.setMap(selectedMapId);
-    physics.setMap(selectedMapId);
-    skier.setEquipmentMode(MAPS[selectedMapId].equipment);
-    ghost.loadMap(selectedMapId);
-    ghost.setEquipmentMode(MAPS[selectedMapId].equipment);
+  function startStageRun(stageId = selectedStageId) {
+    selectedStageId = STAGE_BY_ID[stageId] ? stageId : 'SUNRISE_RIDGE';
+    tour.selectStage(selectedStageId);
+    const meta = STAGE_BY_ID[selectedStageId];
+    const startPreset = getInitialPresetForStage(selectedStageId);
+    terrain.setMap(selectedStageId);
+    physics.setMap(selectedStageId);
+    skier.setEquipmentMode(meta.equipment);
+    ghost.loadMap(selectedStageId);
+    ghost.setEquipmentMode(meta.equipment);
     ghost.startRecording();
     applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
@@ -421,23 +471,22 @@ function init() {
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
+    ui.updateStageCards(tour.state, selectedStageId);
+    ui.setStageHud(meta, tour.getStageRecord(selectedStageId));
     ui.setAppMode('PLAYING');
-    ui.showCallout(MAPS[selectedMapId].name);
+    ui.showStageIntro(meta);
     ui.showRunHint();
     ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
   }
 
-  function restartRun() {
-    startRun();
-  }
-
   function returnToTitle() {
-    const startPreset = selectedMapId === 'GLACIER_RIVER' ? GLACIER_RIVER_PRESET : ALPINE_BIOMES[0];
-    terrain.setMap(selectedMapId);
-    physics.setMap(selectedMapId);
-    skier.setEquipmentMode(MAPS[selectedMapId].equipment);
+    const meta = STAGE_BY_ID[selectedStageId];
+    const startPreset = getInitialPresetForStage(selectedStageId);
+    terrain.setMap(selectedStageId);
+    physics.setMap(selectedStageId);
+    skier.setEquipmentMode(meta.equipment);
     ghost.stopRecording();
-    ghost.loadMap(selectedMapId);
+    ghost.loadMap(selectedStageId);
     applyEnvironmentPreset(startPreset, true);
     physics.reset();
     effects.reset();
@@ -446,7 +495,8 @@ function init() {
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(true);
     ui.setAppMode('TITLE');
-    ui.setSelectedMap(selectedMapId);
+    ui.setAllUnlock(tour.state.allUnlock);
+    ui.updateStageCards(tour.state, selectedStageId);
   }
 
   // Texel-snapped shadow frustum tracking skier/focus to eliminate shadow shimmering
@@ -479,7 +529,13 @@ function init() {
     get() {
       return {
         state: appMode,
-        mapId: selectedMapId,
+        mapId: selectedStageId,
+        stageId: selectedStageId,
+        stageNum: STAGE_BY_ID[selectedStageId]?.stageNum || 1,
+        stageCode: STAGE_BY_ID[selectedStageId]?.shortCode || 'S1',
+        unlockedMax: tour.state.unlockedMax,
+        allUnlock: tour.state.allUnlock,
+        auroraIntensity: Number((skyDome.material.uniforms.uAuroraIntensity?.value || 0).toFixed(2)),
         equipmentMode: skier.equipmentMode,
         surface: physics.surface,
         biome: physics.biomeName,
@@ -571,7 +627,7 @@ function init() {
         accumulator -= FIXED_DT;
       }
 
-      if (selectedMapId === 'ALPINE_PEAK') {
+      if (selectedStageId === 'SUNRISE_RIDGE' || selectedStageId === 'TWILIGHT_SUMMIT') {
         lerpAtmosphereToward(targetPreset, rawDt);
       }
 
