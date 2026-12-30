@@ -116,7 +116,8 @@ function init() {
   const activeSunDir = new THREE.Vector3(...currentPreset.sunDir).normalize();
   const _targetSunDir = new THREE.Vector3();
   const _tmpCol = new THREE.Color();
-  let appMode = 'TITLE'; // 'TITLE' | 'PLAYING' | 'PAUSED' | 'CRASHED' | 'FINISHED'
+  let appMode = 'TITLE'; // 'TITLE' | 'TUTORIAL' | 'PLAYING' | 'PAUSED' | 'CRASHED' | 'FINISHED'
+  let tutorialReturnMode = 'TITLE';
 
   const bear = new BearChaser(scene, terrain, {
     onCaught: () => {
@@ -148,6 +149,34 @@ function init() {
       ui.updateStageCards(tour.state, selectedStageId);
     },
     onPlay: () => {
+      if (ui.isMobileViewport() && !ui.isMobileTutorialDismissed()) {
+        tutorialReturnMode = 'PLAY';
+        prepareStageForTutorial();
+        ui.openMobileTutorial('PLAY');
+        return;
+      }
+      if (tour.state.gameMode === 'TOUR' && selectedStageId === 'SUNRISE_RIDGE') tour.resetSession();
+      startStageRun(selectedStageId, tour.state.gameMode);
+    },
+    onOpenTutorial: (source = 'TITLE') => {
+      tutorialReturnMode = source;
+      ui.openMobileTutorial(source);
+    },
+    onCloseTutorial: () => {
+      ui.closeMobileTutorial();
+      if (appMode === 'TUTORIAL') {
+        appMode = 'TITLE';
+        camCtrl.setTitleMode(true);
+        ui.setAppMode('TITLE');
+      }
+    },
+    onConfirmTutorial: () => {
+      ui.closeMobileTutorial();
+      if (tutorialReturnMode === 'PAUSED') {
+        appMode = 'PLAYING';
+        ui.setAppMode('PLAYING');
+        return;
+      }
       if (tour.state.gameMode === 'TOUR' && selectedStageId === 'SUNRISE_RIDGE') tour.resetSession();
       startStageRun(selectedStageId, tour.state.gameMode);
     },
@@ -252,6 +281,7 @@ function init() {
     camera.aspect = viewW / viewH;
     camera.updateProjectionMatrix();
     ui.resizeSpeedLines(viewW, viewH);
+    ui.syncMobileControlsVisibility();
   }
   syncViewport();
 
@@ -507,6 +537,31 @@ function init() {
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
+  function prepareStageForTutorial() {
+    const meta = STAGE_BY_ID[selectedStageId];
+    const runMode = tour.state.gameMode === 'ENDLESS' ? 'ENDLESS' : 'TOUR';
+    const isEndless = runMode === 'ENDLESS';
+    const startPreset = getInitialPresetForStage(selectedStageId);
+    terrain.setEndlessMode(isEndless, isEndless);
+    terrain.setMap(selectedStageId);
+    physics.setMap(selectedStageId);
+    skier.setEquipmentMode(meta.equipment);
+    ghost.stopRecording();
+    ghost.loadMap(selectedStageId, runMode);
+    ghost.setEquipmentMode(meta.equipment);
+    applyEnvironmentPreset(startPreset, true);
+    physics.reset({ endlessMode: isEndless });
+    effects.reset();
+    bear.reset(physics);
+    skier.update(physics, 0);
+    camCtrl.setMode('CHASE');
+    camCtrl.setTitleMode(false);
+    camCtrl.snapToSkier(physics);
+    updateShadowLight(physics.x, physics.y, physics.z - 12);
+    appMode = 'TUTORIAL';
+    ui.setAppMode('TUTORIAL');
+  }
+
   function startStageRun(stageId = selectedStageId, forcedMode = null) {
     selectedStageId = STAGE_BY_ID[stageId] ? stageId : 'SUNRISE_RIDGE';
     const runMode = forcedMode === 'ENDLESS' ? 'ENDLESS' : (forcedMode === 'TOUR' ? 'TOUR' : tour.state.gameMode);
@@ -678,7 +733,7 @@ function init() {
       effects.update(physics, camera, rawDt, true);
       updateShadowLight(focusX, terrain.getHeight(focusX, focusZ), focusZ);
       audio.update(physics, true, 0);
-    } else if (appMode === 'PAUSED') {
+    } else if (appMode === 'PAUSED' || appMode === 'TUTORIAL') {
       audio.update(physics, false, 0);
     } else {
       physics.tickRealTime(rawDt);

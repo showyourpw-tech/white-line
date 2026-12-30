@@ -147,57 +147,60 @@
           <button id="title-bear-btn" class="bear-toggle-btn active" type="button" aria-pressed="true">곰 추격: ON</button>
           <button id="title-ghost-btn" class="bear-toggle-btn ghost-toggle-btn active" type="button" aria-pressed="true">고스트: ON</button>
           <button id="title-unlock-btn" class="bear-toggle-btn unlock-toggle-btn" type="button" aria-pressed="false">전체 해금: OFF</button>
+          <button id="title-tutorial-btn" class="help-btn" type="button" data-i18n="title.tutorial">튜토리얼</button>
           <button id="title-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal" data-i18n="title.help">조작법</button>
         </div>
       </div>
-      <div class="title-hint" data-i18n="title.hint">A/D 카빙 · W 턱 · S 슬라이드 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴</div>
+      <div class="title-hint" data-i18n="title.hint">A/D 카빙 · W 가속 · S 슬라이드 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴</div>
     </section>
 
     <!-- Minimalist Translucent Dark Capsule HUD -->
     <section id="hud" aria-label="Game HUD">
-      <div class="hud-top-left">
-        <div class="hud-metric">
-          <span id="hud-stage-badge" class="hud-stage-badge" data-stage="SUNRISE_RIDGE">S1</span>
-          <span id="hud-dist" class="hud-value hud-dist-value">0</span>
-          <span class="hud-unit">M</span>
+      <div class="hud-top-bar">
+        <div class="hud-top-left">
+          <div class="hud-metric">
+            <span id="hud-stage-badge" class="hud-stage-badge" data-stage="SUNRISE_RIDGE">S1</span>
+            <span id="hud-dist" class="hud-value hud-dist-value">0</span>
+            <span class="hud-unit">M</span>
+          </div>
+          <div id="hud-goal-wrap" class="hud-goal-wrap">
+            <span id="hud-goal-label" class="hud-goal-label">S1 · 2,000M 남음</span>
+            <div class="hud-goal-bar"><div id="hud-goal-fill"></div></div>
+          </div>
+          <div class="hud-sub">
+            <span class="hud-label" data-i18n="hud.pb">최고</span>
+            <span id="hud-pb">0M · 0KM/H</span>
+          </div>
+          <div id="hud-score-wrap" class="hud-sub hud-score-wrap">
+            <span class="hud-label" data-i18n="hud.pts">점수</span>
+            <span id="hud-score">0</span>
+          </div>
+          <div id="hud-preset" class="hud-preset-label">선라이즈 릿지</div>
         </div>
-        <div id="hud-goal-wrap" class="hud-goal-wrap">
-          <span id="hud-goal-label" class="hud-goal-label">S1 · 2,000M 남음</span>
-          <div class="hud-goal-bar"><div id="hud-goal-fill"></div></div>
-        </div>
-        <div class="hud-sub">
-          <span class="hud-label" data-i18n="hud.pb">최고</span>
-          <span id="hud-pb">0M · 0KM/H</span>
-        </div>
-        <div id="hud-score-wrap" class="hud-sub hud-score-wrap">
-          <span class="hud-label" data-i18n="hud.pts">점수</span>
-          <span id="hud-score">0</span>
-        </div>
-        <div id="hud-preset" class="hud-preset-label">선라이즈 릿지</div>
-      </div>
 
-      <!-- Top-Center Rearview Mirror Frame + Bear Pursuit Distance Capsule -->
-      <div class="hud-top-center-stack">
-        <div id="rearview-frame" class="rearview-frame" aria-hidden="true">
-          <span class="rearview-tag" data-i18n="hud.rear">후방</span>
+        <div class="hud-top-right">
+          <button id="hud-cam-btn" class="hud-cam-label" type="button" aria-label="Switch camera">
+            <span id="hud-cam">추격캠</span>
+          </button>
+          <button id="hud-pause-btn" class="hud-mute-label" type="button" aria-label="Pause game">
+            <span>II</span>
+          </button>
+          <button id="hud-mute-btn" class="hud-mute-label" type="button" aria-label="Toggle sound">
+            <span id="hud-mute" data-i18n="hud.sfx">소리</span>
+          </button>
         </div>
-        <div id="hud-bear-wrap" class="hud-top-center" aria-live="polite">
-          <span class="hud-bear-label" data-i18n="hud.bear">곰</span>
-          <span id="hud-bear" class="hud-bear-value">22</span>
-          <span class="hud-bear-unit">M</span>
-        </div>
-      </div>
 
-      <div class="hud-top-right">
-        <button id="hud-cam-btn" class="hud-cam-label" type="button" aria-label="Switch camera">
-          <span id="hud-cam">추격캠</span>
-        </button>
-        <button id="hud-pause-btn" class="hud-mute-label" type="button" aria-label="Pause game">
-          <span>II</span>
-        </button>
-        <button id="hud-mute-btn" class="hud-mute-label" type="button" aria-label="Toggle sound">
-          <span id="hud-mute" data-i18n="hud.sfx">소리</span>
-        </button>
+        <!-- Top-Center Rearview Mirror Frame + Bear Pursuit Distance Capsule -->
+        <div class="hud-top-center-stack">
+          <div id="rearview-frame" class="rearview-frame" aria-hidden="true">
+            <span class="rearview-tag" data-i18n="hud.rear">후방</span>
+          </div>
+          <div id="hud-bear-wrap" class="hud-top-center" aria-live="polite">
+            <span class="hud-bear-label" data-i18n="hud.bear">곰</span>
+            <span id="hud-bear" class="hud-bear-value">22</span>
+            <span class="hud-bear-unit">M</span>
+          </div>
+        </div>
       </div>
 
       <div id="stage-intro-banner" class="stage-intro-banner" aria-live="polite">
@@ -208,23 +211,25 @@
 
       <div id="hud-trick" class="hud-trick" aria-live="polite"></div>
       <div class="hud-center-callout" id="hud-callout" aria-live="polite"></div>
-      <div id="run-hint" class="run-hint" aria-hidden="true" data-i18n="run.hint">A/D 카빙 · W 턱 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지</div>
+      <div id="run-hint" class="run-hint" aria-hidden="true" data-i18n="run.hint">A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지</div>
 
-      <div class="hud-bottom-left">
-        <div class="hud-combo" id="hud-combo-wrap">
-          <span id="hud-combo" class="hud-combo-value">x1</span>
-          <div class="hud-combo-bar"><div id="hud-combo-fill"></div></div>
+      <div class="hud-bottom-bar">
+        <div class="hud-bottom-left">
+          <div class="hud-combo" id="hud-combo-wrap">
+            <span id="hud-combo" class="hud-combo-value">x1</span>
+            <div class="hud-combo-bar"><div id="hud-combo-fill"></div></div>
+          </div>
         </div>
-      </div>
 
-      <div class="hud-bottom-right">
-        <div class="hud-metric hud-speed-metric">
-          <span id="hud-speed" class="hud-value hud-speed-value">0</span>
-          <span class="hud-unit">KM/H</span>
-        </div>
-        <div class="hud-boost-wrap" id="hud-boost-wrap">
-          <span class="hud-boost-label" data-i18n="hud.boost">부스트</span>
-          <div class="hud-boost-bar"><div id="hud-boost-fill"></div></div>
+        <div class="hud-bottom-right">
+          <div class="hud-metric hud-speed-metric">
+            <span id="hud-speed" class="hud-value hud-speed-value">0</span>
+            <span class="hud-unit">KM/H</span>
+          </div>
+          <div class="hud-boost-wrap" id="hud-boost-wrap">
+            <span class="hud-boost-label" data-i18n="hud.boost">부스트</span>
+            <div class="hud-boost-bar"><div id="hud-boost-fill"></div></div>
+          </div>
         </div>
       </div>
     </section>
@@ -241,6 +246,7 @@
             <span class="lang-sep">/</span>
             <span class="lang-opt" data-lang="EN">EN</span>
           </button>
+          <button id="pause-tutorial-btn" class="help-btn" type="button" data-i18n="title.tutorial">튜토리얼</button>
           <button id="pause-help-btn" class="help-btn" type="button" aria-haspopup="dialog" aria-controls="controls-modal" data-i18n="pause.controls">조작법</button>
         </div>
         <div class="pause-actions">
@@ -263,7 +269,7 @@
         <div class="controls-section-label" data-i18n="controls.secKeys">조작키</div>
         <div class="controls-grid">
           <div class="controls-item"><span class="keycap">A / D</span><span data-i18n="controls.k.carve">또는 ←/→ 카빙 · 공중 360° 스핀</span></div>
-          <div class="controls-item"><span class="keycap">W / &uarr;</span><span data-i18n="controls.k.tuck">턱 가속 · 공중 그랩</span></div>
+          <div class="controls-item"><span class="keycap">W / &uarr;</span><span data-i18n="controls.k.tuck">가속 · 공중 그랩</span></div>
           <div class="controls-item"><span class="keycap">S / &darr;</span><span data-i18n="controls.k.slide">파워 슬라이드 (감속)</span></div>
           <div class="controls-item"><span class="keycap">SPACE</span><span data-i18n="controls.k.jump">점프 (공중 홀드: 그랩)</span></div>
           <div class="controls-item"><span class="keycap">SHIFT + DIR</span><span data-i18n="controls.k.trick">백플립 · 스핀 · 그랩</span></div>
@@ -382,14 +388,47 @@
       <div id="touch-left" class="touch-zone touch-left" aria-label="Carve left"></div>
       <div id="touch-right" class="touch-zone touch-right" aria-label="Carve right"></div>
       <div class="mobile-buttons-left">
+        <button id="btn-tuck" class="mobile-btn mobile-btn-boost" type="button" data-i18n="mobile.tuck">가속</button>
         <button id="btn-slide" class="mobile-btn" type="button" data-i18n="mobile.slide">슬라이드</button>
-        <button id="btn-tuck" class="mobile-btn" type="button" data-i18n="mobile.tuck">턱</button>
       </div>
       <div class="mobile-buttons-right">
         <button id="btn-cam" class="mobile-btn mobile-btn-sm" type="button" data-i18n="mobile.cam">캠</button>
         <button id="btn-jump" class="mobile-btn mobile-btn-primary" type="button" data-i18n="mobile.jump">점프</button>
       </div>
     </div>
+
+    <!-- Pre-run Mobile Tutorial Overlay -->
+    <section id="mobile-tutorial-overlay" class="mobile-tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="tut-title" aria-hidden="true">
+      <div class="mobile-tut-card">
+        <div class="mobile-tut-header">
+          <h2 id="tut-title" class="mobile-tut-title" data-i18n="tut.title">모바일 조작 가이드</h2>
+          <button id="tut-close-btn" class="controls-close-btn" type="button" aria-label="Close tutorial">&times;</button>
+        </div>
+        <div class="mobile-tut-list">
+          <div class="mobile-tut-row">
+            <span class="mobile-tut-key" data-i18n="tut.steer.key">좌 / 우 터치·드래그</span>
+            <span class="mobile-tut-desc" data-i18n="tut.steer.desc">화면 하단 좌우를 터치하거나 드래그해 카빙 조향</span>
+          </div>
+          <div class="mobile-tut-row">
+            <span class="mobile-tut-key key-boost" data-i18n="tut.boost.key">가속 (홀드)</span>
+            <span class="mobile-tut-desc" data-i18n="tut.boost.desc">왼쪽 가속 버튼을 누르고 있으면 고속 활강</span>
+          </div>
+          <div class="mobile-tut-row">
+            <span class="mobile-tut-key key-jump" data-i18n="tut.jump.key">점프 · 공중 트릭</span>
+            <span class="mobile-tut-desc" data-i18n="tut.jump.desc">오른쪽 점프로 도약 · 공중 홀드 그랩 / 좌우 360° 스핀</span>
+          </div>
+          <div class="mobile-tut-row">
+            <span class="mobile-tut-key" data-i18n="tut.slide.key">슬라이드</span>
+            <span class="mobile-tut-desc" data-i18n="tut.slide.desc">왼쪽 슬라이드로 급감속 및 타이트한 턴</span>
+          </div>
+        </div>
+        <label class="tut-checkbox" for="tut-dont-show">
+          <input id="tut-dont-show" type="checkbox" />
+          <span data-i18n="tut.dontShow">다시 보지 않기</span>
+        </label>
+        <button id="tut-start-btn" class="crash-cta tut-start-btn" type="button" data-i18n="tut.tapStart">탭해서 시작</button>
+      </div>
+    </section>
   </div>
 
   <noscript>
@@ -408,7 +447,7 @@
       </ul>
       <h2>조작법 (Controls)</h2>
       <p>
-        A/D 또는 ←/→: 카빙 · 공중 360° 스핀 | W/↑: 턱 가속 · 공중 그랩 | S/↓: 파워 슬라이드 |
+        A/D 또는 ←/→: 카빙 · 공중 360° 스핀 | W/↑: 가속 · 공중 그랩 | S/↓: 파워 슬라이드 |
         Space: 점프 (공중 홀드: 그랩) | Shift+방향키: 트릭 | C: 카메라 전환 | B: 후방 시점 |
         R: 재시작 | P: 일시정지 | M: 소리 / 메인 메뉴
       </p>

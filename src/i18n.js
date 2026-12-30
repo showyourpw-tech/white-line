@@ -32,8 +32,9 @@ export const DICT = {
     'title.unlockOn': '전체 해금: ON',
     'title.unlockOff': '전체 해금: OFF',
     'title.help': '조작법',
-    'title.hint': 'A/D 카빙 · W 턱 · S 슬라이드 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴',
-    'run.hint': 'A/D 카빙 · W 턱 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지',
+    'title.tutorial': '튜토리얼',
+    'title.hint': 'A/D 카빙 · W 가속 · S 슬라이드 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴',
+    'run.hint': 'A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지',
 
     // Stage cards & status
     'stage.1.tag': 'STAGE 1',
@@ -68,9 +69,23 @@ export const DICT = {
 
     // Mobile buttons
     'mobile.slide': '슬라이드',
-    'mobile.tuck': '턱',
+    'mobile.tuck': '가속',
     'mobile.cam': '캠',
     'mobile.jump': '점프',
+
+    // Mobile tutorial overlay
+    'tut.title': '모바일 조작 가이드',
+    'tut.steer.key': '좌 / 우 터치·드래그',
+    'tut.steer.desc': '화면 하단 좌우를 터치하거나 드래그해 카빙 조향',
+    'tut.boost.key': '가속 (홀드)',
+    'tut.boost.desc': '왼쪽 가속 버튼을 누르고 있으면 고속 활강',
+    'tut.jump.key': '점프 · 공중 트릭',
+    'tut.jump.desc': '오른쪽 점프로 도약 · 공중 홀드 그랩 / 좌우 360° 스핀',
+    'tut.slide.key': '슬라이드',
+    'tut.slide.desc': '왼쪽 슬라이드로 급감속 및 타이트한 턴',
+    'tut.dontShow': '다시 보지 않기',
+    'tut.tapStart': '탭해서 시작',
+    'tut.tapResume': '탭해서 계속',
 
     // Stage intro banner
     'intro.stageKicker': '스테이지 {num}',
@@ -134,7 +149,7 @@ export const DICT = {
     'controls.secStages': '3단계 스테이지 & 모드',
     'controls.secRules': '게이트 · 트릭 · 고스트',
     'controls.k.carve': '또는 ←/→ 카빙 · 공중 360° 스핀',
-    'controls.k.tuck': '턱 가속 · 공중 그랩',
+    'controls.k.tuck': '가속 · 공중 그랩',
     'controls.k.slide': '파워 슬라이드 (감속)',
     'controls.k.jump': '점프 (공중 홀드: 그랩)',
     'controls.k.trick': '백플립 · 스핀 · 그랩',
@@ -184,8 +199,9 @@ export const DICT = {
     'title.unlockOn': 'ALL UNLOCK: ON',
     'title.unlockOff': 'ALL UNLOCK: OFF',
     'title.help': 'HOW TO PLAY',
-    'title.hint': 'A/D CARVE · W TUCK · S SLIDE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · R RESET · P PAUSE · M SFX/MENU',
-    'run.hint': 'A/D CARVE · W TUCK · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · P PAUSE',
+    'title.tutorial': 'TUTORIAL',
+    'title.hint': 'A/D CARVE · W BOOST · S SLIDE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · R RESET · P PAUSE · M SFX/MENU',
+    'run.hint': 'A/D CARVE · W BOOST · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · P PAUSE',
 
     // Stage cards & status
     'stage.1.tag': 'STAGE 1',
@@ -220,9 +236,23 @@ export const DICT = {
 
     // Mobile buttons
     'mobile.slide': 'SLIDE',
-    'mobile.tuck': 'TUCK',
+    'mobile.tuck': 'BOOST',
     'mobile.cam': 'CAM',
     'mobile.jump': 'JUMP',
+
+    // Mobile tutorial overlay
+    'tut.title': 'MOBILE CONTROLS',
+    'tut.steer.key': 'LEFT / RIGHT TAP·DRAG',
+    'tut.steer.desc': 'Tap or drag bottom left/right to carve',
+    'tut.boost.key': 'BOOST (HOLD)',
+    'tut.boost.desc': 'Hold left BOOST button to tuck & accelerate',
+    'tut.jump.key': 'JUMP · AIR TRICKS',
+    'tut.jump.desc': 'Tap JUMP to launch · Hold in air for Grab, steer for 360° Spin',
+    'tut.slide.key': 'SLIDE',
+    'tut.slide.desc': 'Hold left SLIDE to brake and carve tight turns',
+    'tut.dontShow': "Don't show again",
+    'tut.tapStart': 'TAP TO START',
+    'tut.tapResume': 'TAP TO RESUME',
 
     // Stage intro banner
     'intro.stageKicker': 'STAGE {num}',
@@ -286,7 +316,7 @@ export const DICT = {
     'controls.secStages': '3 STAGES & MODES',
     'controls.secRules': 'GATES · TRICKS · GHOST',
     'controls.k.carve': 'or ←/→ Carve · Hold in air for 360° Spin',
-    'controls.k.tuck': 'Tuck accelerate · Air Grab',
+    'controls.k.tuck': 'Boost accelerate · Air Grab',
     'controls.k.slide': 'Power slide (brake)',
     'controls.k.jump': 'Jump (hold in air: Grab)',
     'controls.k.trick': 'Backflip · Spin · Grab',

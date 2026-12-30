@@ -5,6 +5,8 @@ import {
   localizeStageMeta
 } from './i18n.js';
 
+const MOBILE_TUT_DISMISSED_KEY = 'whiteline_mobile_tut_dismissed_v1';
+
 export class UIController {
   constructor(handlers = {}) {
     this.handlers = handlers;
@@ -30,6 +32,7 @@ export class UIController {
     this.titleBearBtn = document.getElementById('title-bear-btn');
     this.titleGhostBtn = document.getElementById('title-ghost-btn');
     this.titleUnlockBtn = document.getElementById('title-unlock-btn');
+    this.titleTutorialBtn = document.getElementById('title-tutorial-btn');
     this.titleHelpBtn = document.getElementById('title-help-btn');
 
     this.hud = document.getElementById('hud');
@@ -74,6 +77,7 @@ export class UIController {
     this.pauseScreen = document.getElementById('pause-screen');
     this.pauseBearBtn = document.getElementById('pause-bear-btn');
     this.pauseGhostBtn = document.getElementById('pause-ghost-btn');
+    this.pauseTutorialBtn = document.getElementById('pause-tutorial-btn');
     this.pauseHelpBtn = document.getElementById('pause-help-btn');
     this.resumeBtn = document.getElementById('resume-btn');
     this.pauseRestartBtn = document.getElementById('pause-restart-btn');
@@ -82,6 +86,11 @@ export class UIController {
     this.controlsModal = document.getElementById('controls-modal');
     this.controlsCloseBtn = document.getElementById('controls-close-btn');
     this.controlsDoneBtn = document.getElementById('controls-done-btn');
+
+    this.mobileTutorialOverlay = document.getElementById('mobile-tutorial-overlay');
+    this.tutCloseBtn = document.getElementById('tut-close-btn');
+    this.tutDontShow = document.getElementById('tut-dont-show');
+    this.tutStartBtn = document.getElementById('tut-start-btn');
 
     this.finishScreen = document.getElementById('finish-screen');
     this.finishKicker = document.getElementById('finish-kicker');
@@ -138,6 +147,7 @@ export class UIController {
 
     this._keyState = new Set();
     this._touchState = { left: false, right: false, tuck: false, slide: false, jump: false };
+    this._steerPointers = new Map();
     this._lastSpeed = -1;
     this._lastDist = -1;
     this._lastPbStr = '';
@@ -159,6 +169,8 @@ export class UIController {
     this._lastFinishArgs = null;
     this._lastCrashArgs = null;
     this._modalOpen = false;
+    this._tutorialOpen = false;
+    this._tutorialSource = 'PLAY';
     this._runHintTimer = null;
     this._runHintDismissArmed = false;
     this._speedLinesPhase = 0;
@@ -260,6 +272,54 @@ export class UIController {
         e.stopPropagation();
         unlockAudio();
         this.handlers.onCyclePreset?.();
+      });
+    }
+
+    if (this.titleTutorialBtn) {
+      this.titleTutorialBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onOpenTutorial?.('TITLE');
+      });
+    }
+
+    if (this.pauseTutorialBtn) {
+      this.pauseTutorialBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onOpenTutorial?.('PAUSED');
+      });
+    }
+
+    if (this.tutDontShow) {
+      this.tutDontShow.addEventListener('change', (e) => {
+        this.setMobileTutorialDismissed(Boolean(e.target.checked));
+      });
+    }
+
+    if (this.tutCloseBtn) {
+      this.tutCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onCloseTutorial?.();
+      });
+    }
+
+    if (this.tutStartBtn) {
+      this.tutStartBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockAudio();
+        this.handlers.onConfirmTutorial?.();
+      });
+    }
+
+    if (this.mobileTutorialOverlay) {
+      this.mobileTutorialOverlay.addEventListener('click', (e) => {
+        if (e.target.closest('.tut-checkbox') || e.target.closest('#tut-close-btn') || e.target.closest('input')) {
+          return;
+        }
+        unlockAudio();
+        this.handlers.onConfirmTutorial?.();
       });
     }
 
@@ -387,6 +447,20 @@ export class UIController {
 
       if (e.repeat) return;
 
+      // Close tutorial overlay or controls modal first on Escape
+      if (this._tutorialOpen) {
+        if (code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.handlers.onCloseTutorial?.();
+        } else if (code === 'Enter' || code === 'Space') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.handlers.onConfirmTutorial?.();
+        }
+        return;
+      }
+
       // Close controls modal first on Escape without leaving pause
       if (this._modalOpen) {
         if (code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
@@ -486,18 +560,74 @@ export class UIController {
 
     window.addEventListener('blur', () => {
       this._keyState.clear();
+      this._steerPointers.clear();
       this._touchState.left = false;
       this._touchState.right = false;
       this._touchState.tuck = false;
       this._touchState.slide = false;
       this._touchState.jump = false;
+      [this.btnTuck, this.btnSlide, this.btnJump, this.btnCam].forEach((btn) => {
+        btn?.classList.remove('pressed');
+      });
       this._syncInput();
     });
 
-    // Mobile multi-touch controls
-    const bindHold = (el, key) => {
+    // Mobile multi-touch steering (tap-hold OR horizontal drag)
+    const updateSteerFromPointers = () => {
+      let left = false;
+      let right = false;
+      for (const entry of this._steerPointers.values()) {
+        if (entry.dir === 'left') left = true;
+        else if (entry.dir === 'right') right = true;
+      }
+      this._touchState.left = left;
+      this._touchState.right = right;
+      this._syncInput();
+    };
+
+    const bindSteerZone = (el, defaultDir) => {
+      if (!el) return;
       const start = (e) => {
         e.preventDefault();
+        unlockAudio();
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {
+          // ignore capture failures on synthetic events
+        }
+        this._steerPointers.set(e.pointerId, { downX: e.clientX, dir: defaultDir });
+        updateSteerFromPointers();
+      };
+      const move = (e) => {
+        const entry = this._steerPointers.get(e.pointerId);
+        if (!entry) return;
+        const dx = e.clientX - entry.downX;
+        if (Math.abs(dx) >= 16) {
+          entry.dir = dx < 0 ? 'left' : 'right';
+        } else {
+          entry.dir = defaultDir;
+        }
+        updateSteerFromPointers();
+      };
+      const end = (e) => {
+        if (!this._steerPointers.has(e.pointerId)) return;
+        e.preventDefault();
+        this._steerPointers.delete(e.pointerId);
+        updateSteerFromPointers();
+      };
+      el.addEventListener('pointerdown', start);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      el.addEventListener('pointerleave', end);
+    };
+
+    // Mobile multi-touch action buttons
+    const bindHold = (el, key) => {
+      if (!el) return;
+      const start = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         unlockAudio();
         this._touchState[key] = true;
         el.classList.add('pressed');
@@ -506,6 +636,7 @@ export class UIController {
       };
       const end = (e) => {
         e.preventDefault();
+        e.stopPropagation();
         this._touchState[key] = false;
         el.classList.remove('pressed');
         this._syncInput();
@@ -516,17 +647,25 @@ export class UIController {
       el.addEventListener('pointerleave', end);
     };
 
-    bindHold(this.touchLeft, 'left');
-    bindHold(this.touchRight, 'right');
+    bindSteerZone(this.touchLeft, 'left');
+    bindSteerZone(this.touchRight, 'right');
     bindHold(this.btnTuck, 'tuck');
     bindHold(this.btnSlide, 'slide');
     bindHold(this.btnJump, 'jump');
 
-    this.btnCam.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      unlockAudio();
-      this.handlers.onCycleCamera?.();
-    });
+    if (this.btnCam) {
+      const camEnd = () => this.btnCam.classList.remove('pressed');
+      this.btnCam.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        unlockAudio();
+        this.btnCam.classList.add('pressed');
+        this.handlers.onCycleCamera?.();
+      });
+      this.btnCam.addEventListener('pointerup', camEnd);
+      this.btnCam.addEventListener('pointercancel', camEnd);
+      this.btnCam.addEventListener('pointerleave', camEnd);
+    }
   }
 
   _syncInput(e = null) {
@@ -592,6 +731,58 @@ export class UIController {
     }
   }
 
+  isMobileViewport() {
+    return this.isTouchDevice || window.innerWidth <= 720;
+  }
+
+  isMobileTutorialDismissed() {
+    try {
+      return window.localStorage.getItem(MOBILE_TUT_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  setMobileTutorialDismissed(dismissed) {
+    try {
+      if (dismissed) window.localStorage.setItem(MOBILE_TUT_DISMISSED_KEY, '1');
+      else window.localStorage.removeItem(MOBILE_TUT_DISMISSED_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    if (this.tutDontShow) this.tutDontShow.checked = Boolean(dismissed);
+  }
+
+  openMobileTutorial(source = 'PLAY') {
+    if (!this.mobileTutorialOverlay) return;
+    this._tutorialOpen = true;
+    this._tutorialSource = source;
+    if (this.tutDontShow) {
+      this.tutDontShow.checked = this.isMobileTutorialDismissed();
+    }
+    if (this.tutStartBtn) {
+      this.tutStartBtn.textContent = t(
+        this.lang,
+        source === 'PAUSED' ? 'tut.tapResume' : 'tut.tapStart'
+      );
+    }
+    this.mobileTutorialOverlay.classList.add('visible');
+    this.mobileTutorialOverlay.setAttribute('aria-hidden', 'false');
+  }
+
+  closeMobileTutorial() {
+    if (!this.mobileTutorialOverlay) return;
+    this._tutorialOpen = false;
+    this.mobileTutorialOverlay.classList.remove('visible');
+    this.mobileTutorialOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  syncMobileControlsVisibility() {
+    if (!this.mobileControls) return;
+    const show = this._lastActiveMode === 'PLAYING' && !this._tutorialOpen && this.isMobileViewport();
+    this.mobileControls.classList.toggle('visible', show);
+  }
+
   openControlsModal() {
     if (!this.controlsModal) return;
     this._modalOpen = true;
@@ -608,7 +799,7 @@ export class UIController {
   }
 
   showRunHint() {
-    if (!this.runHint || this.isTouchDevice) return;
+    if (!this.runHint || this.isMobileViewport()) return;
     clearTimeout(this._runHintTimer);
     this.runHint.classList.add('visible');
     this._runHintDismissArmed = true;
@@ -636,11 +827,7 @@ export class UIController {
     if (this.finishScreen) {
       this.finishScreen.classList.toggle('visible', mode === 'FINISHED');
     }
-    if (this.isTouchDevice) {
-      this.mobileControls.classList.toggle('visible', mode === 'PLAYING');
-    } else {
-      this.mobileControls.classList.remove('visible');
-    }
+    this.syncMobileControlsVisibility();
     if (mode !== 'PLAYING') {
       clearTimeout(this._runHintTimer);
       this._runHintDismissArmed = false;
@@ -682,6 +869,12 @@ export class UIController {
     this.setAllUnlock(this._allUnlockOn);
     this.setGameMode(this._gameMode);
     this.setPresetName(this._activeBiomeName);
+    if (this._tutorialOpen && this.tutStartBtn) {
+      this.tutStartBtn.textContent = t(
+        this.lang,
+        this._tutorialSource === 'PAUSED' ? 'tut.tapResume' : 'tut.tapStart'
+      );
+    }
     this._lastGoalLabel = '';
     this._lastPbStr = '';
     if (this._lastCam) {
