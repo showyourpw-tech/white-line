@@ -789,12 +789,13 @@ export class UIController {
       speedKmh = 0,
       checking = false,
       complete = false,
-      autoSec = 3
+      autoSec = 3,
+      checkText = null
     } = args;
-    this._lastTutorialArgs = { stepIndex, progress, speedKmh, checking, complete, autoSec };
+    this._lastTutorialArgs = { stepIndex, progress, speedKmh, checking, complete, autoSec, checkText };
     this._tutorialComplete = Boolean(complete);
 
-    const clampedStep = Math.max(0, Math.min(3, stepIndex));
+    const clampedStep = Math.max(0, Math.min(4, stepIndex));
     const stepNum = clampedStep + 1;
     const isMobile = this.isMobileViewport();
 
@@ -803,7 +804,7 @@ export class UIController {
       this.tutStepPill.classList.toggle('check', Boolean(checking && !complete));
     }
     if (this.tutStepNum) {
-      this.tutStepNum.textContent = `${stepNum}/4`;
+      this.tutStepNum.textContent = `${stepNum}/5`;
     }
     if (this.tutDots) {
       this.tutDots.forEach((dot, idx) => {
@@ -816,6 +817,9 @@ export class UIController {
     }
     if (this.tutStepTitle) {
       this.tutStepTitle.textContent = t(this.lang, `tut.step${stepNum}.title`);
+    }
+    if (this.tutCheckBadge) {
+      this.tutCheckBadge.textContent = checkText || t(this.lang, 'tut.check');
     }
     if (this.tutStepDesc) {
       this.tutStepDesc.textContent = t(
@@ -843,7 +847,10 @@ export class UIController {
       this.btnSlide.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 2);
     }
     if (this.btnJump) {
-      this.btnJump.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 3);
+      this.btnJump.classList.toggle(
+        'tut-highlight',
+        !complete && !checking && (clampedStep === 3 || clampedStep === 4)
+      );
     }
 
     this.syncMobileControlsVisibility();

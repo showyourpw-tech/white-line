@@ -389,14 +389,15 @@ export class SkiPhysics {
         }
 
         if (!this.activeTrick) {
-          if (input.left && (wantShift || this._airSteerHold >= 0.14)) {
+          const spinHold = this.tutorialMode ? 0.08 : 0.14;
+          if (input.left && (wantShift || this._airSteerHold >= spinHold)) {
             this.activeTrick = 'SPIN_L';
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
             this._trickCommitted = true;
             this._hadTrickThisAir = true;
             this.callbacks.onTrickStart?.(this.trickName, this.airTrickPoints);
-          } else if (input.right && (wantShift || this._airSteerHold >= 0.14)) {
+          } else if (input.right && (wantShift || this._airSteerHold >= spinHold)) {
             this.activeTrick = 'SPIN_R';
             this.trickName = '360 SPIN';
             this.airTrickPoints = 500;
@@ -487,7 +488,7 @@ export class SkiPhysics {
       this.coyoteTimer = 0;
       this.grounded = false;
       this.airTime = 0.01;
-      const pop = 6.2 + Math.min(this.speed * 0.055, 1.8);
+      const pop = (this.tutorialMode ? 8.2 : 6.2) + Math.min(this.speed * 0.055, 1.8);
       this.vy = Math.max(this.vy * 0.35, -1.5) + pop;
       this.callbacks.onJump?.();
     }

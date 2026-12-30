@@ -125,6 +125,10 @@ function init() {
     holdTime: 0,
     jumpTriggered: false,
     jumpAirTimer: 0,
+    trickTriggered: false,
+    trickPoints: 0,
+    trickAirTimer: 0,
+    checkText: null,
     checkTimer: 0,
     complete: false,
     autoTimer: 3.2
@@ -314,6 +318,10 @@ function init() {
     },
     onJump: () => {},
     onTrickStart: (name, pts) => {
+      if (appMode === 'TUTORIAL' && tut.step === 4) {
+        tut.trickTriggered = true;
+        tut.trickPoints = Math.max(tut.trickPoints, pts || 500);
+      }
       ui.showTrickBanner(`${localizeTrickName(currentLang, name)}  +${pts}`, 'air');
     },
     onTrickLand: (outcome, name, pts) => {
@@ -554,6 +562,10 @@ function init() {
     tut.holdTime = 0;
     tut.jumpTriggered = false;
     tut.jumpAirTimer = 0;
+    tut.trickTriggered = false;
+    tut.trickPoints = 0;
+    tut.trickAirTimer = 0;
+    tut.checkText = null;
     tut.checkTimer = 0;
     tut.complete = false;
     tut.autoTimer = 3.2;
@@ -582,7 +594,8 @@ function init() {
       speedKmh: physics.speedKmh,
       checking: false,
       complete: false,
-      autoSec: tut.autoTimer
+      autoSec: tut.autoTimer,
+      checkText: null
     });
   }
 
@@ -753,14 +766,18 @@ function init() {
       tut.checkTimer -= rawDt;
       progress = 1;
       if (tut.checkTimer <= 0) {
+        tut.checkText = null;
         tut.step += 1;
         tut.leftTime = 0;
         tut.rightTime = 0;
         tut.holdTime = 0;
         tut.jumpTriggered = false;
         tut.jumpAirTimer = 0;
-        if (tut.step >= 4) {
-          tut.step = 3;
+        tut.trickTriggered = false;
+        tut.trickPoints = 0;
+        tut.trickAirTimer = 0;
+        if (tut.step >= 5) {
+          tut.step = 4;
           tut.complete = true;
           tut.autoTimer = 3.2;
           ui.setTutorialCompleted(true);
@@ -806,6 +823,27 @@ function init() {
       } else {
         progress = 0;
       }
+    } else if (tut.step === 4) {
+      if (!physics.grounded && physics.activeTrick) {
+        tut.trickTriggered = true;
+        if (physics.airTrickPoints > 0) {
+          tut.trickPoints = Math.max(tut.trickPoints, physics.airTrickPoints);
+        }
+      }
+      if (tut.trickTriggered) {
+        tut.trickAirTimer += rawDt;
+        progress = Math.min(1, 0.55 + tut.trickAirTimer / 0.35);
+        if (physics.grounded || tut.trickAirTimer >= 0.35) {
+          const pts = tut.trickPoints || 500;
+          tut.checkText = t(currentLang, 'tut.trickSuccess', { pts });
+          tut.checkTimer = 1.0;
+          audio.playTrickStomp();
+        }
+      } else if (!physics.grounded) {
+        progress = 0.35;
+      } else {
+        progress = 0;
+      }
     }
 
     ui.updateTutorialHUD({
@@ -814,7 +852,11 @@ function init() {
       speedKmh: physics.speedKmh,
       checking: tut.checkTimer > 0,
       complete: tut.complete,
-      autoSec: tut.autoTimer
+      autoSec: tut.autoTimer,
+      checkText:
+        tut.step === 4 && tut.checkTimer > 0
+          ? t(currentLang, 'tut.trickSuccess', { pts: tut.trickPoints || 500 })
+          : tut.checkText
     });
   }
 
