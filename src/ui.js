@@ -60,7 +60,6 @@ export class UIController {
 
     this.hudBearWrap = document.getElementById('hud-bear-wrap');
     this.hudBear = document.getElementById('hud-bear');
-    this.rearviewFrame = document.getElementById('rearview-frame');
     this.bearDangerOverlay = document.getElementById('bear-danger-overlay');
 
     this.speedCanvas = document.getElementById('speedlines-canvas');
@@ -149,7 +148,15 @@ export class UIController {
       tuck: false,
       slide: false,
       shift: false,
-      lookBack: false,
+      jumpPressed: false,
+      jumpHeld: false
+    };
+    this._frameSnap = {
+      left: false,
+      right: false,
+      tuck: false,
+      slide: false,
+      shift: false,
       jumpPressed: false,
       jumpHeld: false
     };
@@ -682,21 +689,18 @@ export class UIController {
     this.input.tuck = k.has('KeyW') || k.has('ArrowUp') || t.tuck;
     this.input.slide = k.has('KeyS') || k.has('ArrowDown') || t.slide;
     this.input.shift = k.has('ShiftLeft') || k.has('ShiftRight') || Boolean(e?.shiftKey);
-    this.input.lookBack = k.has('KeyB');
     this.input.jumpHeld = k.has('Space') || t.jump;
   }
 
   consumeFrameInput() {
-    const snap = {
-      left: this.input.left,
-      right: this.input.right,
-      tuck: this.input.tuck,
-      slide: this.input.slide,
-      shift: this.input.shift,
-      lookBack: this.input.lookBack,
-      jumpPressed: this.input.jumpPressed,
-      jumpHeld: this.input.jumpHeld
-    };
+    const snap = this._frameSnap;
+    snap.left = this.input.left;
+    snap.right = this.input.right;
+    snap.tuck = this.input.tuck;
+    snap.slide = this.input.slide;
+    snap.shift = this.input.shift;
+    snap.jumpPressed = this.input.jumpPressed;
+    snap.jumpHeld = this.input.jumpHeld;
     this.input.jumpPressed = false;
     return snap;
   }
@@ -705,19 +709,13 @@ export class UIController {
     this._speedW = Math.max(1, w);
     this._speedH = Math.max(1, h);
     if (!this.speedCanvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const maxDpr = this.isMobileViewport() ? 1.0 : 1.25;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.speedCanvas.width = Math.round(this._speedW * dpr);
     this.speedCanvas.height = Math.round(this._speedH * dpr);
     if (this.speedCtx) {
       this.speedCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-  }
-
-  getRearviewRect() {
-    if (!this.rearviewFrame) return null;
-    const r = this.rearviewFrame.getBoundingClientRect();
-    if (r.width < 10 || r.height < 10) return null;
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
   }
 
   showTrickBanner(text, variant = 'air', durationMs = 1100) {
@@ -774,7 +772,6 @@ export class UIController {
     this.input.tuck = false;
     this.input.slide = false;
     this.input.shift = false;
-    this.input.lookBack = false;
     this.input.jumpPressed = false;
     this.input.jumpHeld = false;
     [this.btnTuck, this.btnSlide, this.btnJump, this.btnCam].forEach((btn) => {
@@ -929,9 +926,6 @@ export class UIController {
       if (this.runHint) this.runHint.classList.remove('visible');
       if (this.stageIntroBanner) this.stageIntroBanner.classList.remove('show');
       this.goggleOverlay.classList.remove('active');
-      if (this.rearviewFrame) {
-        this.rearviewFrame.classList.remove('visible', 'danger');
-      }
       if (this.hudTrick) {
         clearTimeout(this._trickHideTimer);
         this.hudTrick.classList.remove('active', 'stomp', 'wobble');
@@ -1237,9 +1231,9 @@ export class UIController {
     ctx.restore();
   }
 
-  updateHUD(state, cameraMode, bearState = null, isLookingBack = false) {
+  updateHUD(state, cameraMode, bearState = null) {
     const isPlaying = this._lastActiveMode === 'PLAYING';
-    this.goggleOverlay.classList.toggle('active', isPlaying && cameraMode === 'FPV' && !isLookingBack);
+    this.goggleOverlay.classList.toggle('active', isPlaying && cameraMode === 'FPV');
 
     const speedInt = Math.round(state.speedKmh);
     if (speedInt !== this._lastSpeed) {
@@ -1319,15 +1313,11 @@ export class UIController {
       : 0;
     this._renderSpeedLines(speedLineAmt);
 
-    // Bear distance capsule, rearview mirror bezel & pulsing crimson danger vignette (< 15m)
+    // Bear distance capsule & pulsing crimson danger vignette (< 15m)
     if (this.hudBearWrap && bearState) {
       const showBear = isPlaying && bearState.enabled;
       this.hudBearWrap.classList.toggle('enabled', showBear);
       const dangerOn = showBear && bearState.gap <= 15.0;
-      if (this.rearviewFrame) {
-        this.rearviewFrame.classList.toggle('visible', showBear && !isLookingBack);
-        this.rearviewFrame.classList.toggle('danger', dangerOn);
-      }
       if (showBear) {
         const bDist = Math.max(0, Math.round(bearState.gap));
         if (bDist !== this._lastBearDist) {

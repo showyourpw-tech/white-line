@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { createSnowParticleMaterial, createCarveTrailMaterial } from './shader.js';
 
-const TRAIL_SEGMENTS = 150;
-const POWDER_COUNT = 2000;
-const SPINDRIFT_COUNT = 1600;
+const TRAIL_SEGMENTS = 110;
 
 class SkiRibbonTrail {
   constructor(scene, material) {
@@ -53,9 +51,12 @@ class SkiRibbonTrail {
 
   reset() {
     this.count = 0;
-    this.samples.length = 0;
     for (let i = 0; i < this.maxSegs; i++) {
-      this.samples.push({ lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0, active: false, age: 0 });
+      const s = this.samples[i];
+      s.lx = 0; s.ly = 0; s.lz = 0;
+      s.rx = 0; s.ry = 0; s.rz = 0;
+      s.active = false;
+      s.age = 0;
     }
     this.alphas.fill(0);
     this.geo.attributes.aAlpha.needsUpdate = true;
@@ -128,9 +129,16 @@ class SkiRibbonTrail {
 }
 
 export class EffectsSystem {
-  constructor(scene, terrain) {
+  constructor(scene, terrain, isMobile = false) {
     this.scene = scene;
     this.terrain = terrain;
+    this.isMobile = Boolean(isMobile);
+
+    this.powderCount = this.isMobile ? 520 : 900;
+    this.spindriftCount = this.isMobile ? 360 : 700;
+    this._driftScale = this.isMobile ? 0.45 : 0.65;
+    this._sprayScale = this.isMobile ? 0.55 : 0.72;
+    this._powderDirty = false;
 
     this.trailMat = createCarveTrailMaterial();
     this.leftTrail = new SkiRibbonTrail(scene, this.trailMat);
@@ -145,13 +153,13 @@ export class EffectsSystem {
   _initPowderSystem() {
     this.powderMat = createSnowParticleMaterial();
     this.powderGeo = new THREE.BufferGeometry();
-    this.pPos = new Float32Array(POWDER_COUNT * 3);
-    this.pVel = new Float32Array(POWDER_COUNT * 3);
-    this.pLife = new Float32Array(POWDER_COUNT);
-    this.pMaxLife = new Float32Array(POWDER_COUNT);
-    this.pSize = new Float32Array(POWDER_COUNT);
-    this.pAlpha = new Float32Array(POWDER_COUNT);
-    this.pIce = new Float32Array(POWDER_COUNT);
+    this.pPos = new Float32Array(this.powderCount * 3);
+    this.pVel = new Float32Array(this.powderCount * 3);
+    this.pLife = new Float32Array(this.powderCount);
+    this.pMaxLife = new Float32Array(this.powderCount);
+    this.pSize = new Float32Array(this.powderCount);
+    this.pAlpha = new Float32Array(this.powderCount);
+    this.pIce = new Float32Array(this.powderCount);
     this.pCursor = 0;
 
     this.powderGeo.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
@@ -168,13 +176,13 @@ export class EffectsSystem {
   _initSpindrift() {
     this.driftMat = createSnowParticleMaterial();
     this.driftGeo = new THREE.BufferGeometry();
-    this.dPos = new Float32Array(SPINDRIFT_COUNT * 3);
-    this.dSize = new Float32Array(SPINDRIFT_COUNT);
-    this.dAlpha = new Float32Array(SPINDRIFT_COUNT);
-    this.dIce = new Float32Array(SPINDRIFT_COUNT);
-    this.dSpeed = new Float32Array(SPINDRIFT_COUNT);
+    this.dPos = new Float32Array(this.spindriftCount * 3);
+    this.dSize = new Float32Array(this.spindriftCount);
+    this.dAlpha = new Float32Array(this.spindriftCount);
+    this.dIce = new Float32Array(this.spindriftCount);
+    this.dSpeed = new Float32Array(this.spindriftCount);
 
-    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
+    for (let i = 0; i < this.spindriftCount; i++) {
       this.dPos[i * 3] = (Math.random() - 0.5) * 90;
       this.dPos[i * 3 + 1] = Math.random() * 28 - 4;
       this.dPos[i * 3 + 2] = -Math.random() * 80 + 10;
@@ -183,7 +191,7 @@ export class EffectsSystem {
       this.dSpeed[i] = 0.65 + Math.random() * 0.9;
     }
     this.dBaseSize = Float32Array.from(this.dSize);
-    this._driftCount = 550;
+    this._driftCount = Math.min(this.spindriftCount, Math.round(550 * this._driftScale));
     this._driftFall = 1.4;
     this._driftWindX = -9.5;
     this._snowGrooveColor = new THREE.Color('#7C90A8');
@@ -203,12 +211,15 @@ export class EffectsSystem {
 
   applyPreset(preset) {
     if (!preset) return;
-    this._driftCount = Math.min(SPINDRIFT_COUNT, preset.spindriftCount || 550);
+    this._driftCount = Math.min(
+      this.spindriftCount,
+      Math.round((preset.spindriftCount || 550) * this._driftScale)
+    );
     this._driftFall = preset.spindriftFall ?? 1.4;
     this._driftWindX = preset.spindriftWindX ?? -9.5;
     const sizeScale = preset.spindriftSizeScale ?? 1.0;
 
-    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
+    for (let i = 0; i < this.spindriftCount; i++) {
       this.dSize[i] = this.dBaseSize[i] * sizeScale;
     }
     this.driftGeo.attributes.aSize.needsUpdate = true;
@@ -229,7 +240,7 @@ export class EffectsSystem {
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
     const rightZ = -Math.sin(heading);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 4; i++) {
       const side = (Math.random() - 0.5) * 1.1;
       this._spawnPowder(
         x - fwdX * 0.9 + rightX * side,
@@ -247,7 +258,7 @@ export class EffectsSystem {
 
   _spawnPowder(x, y, z, vx, vy, vz, size, life, isIce = false) {
     const i = this.pCursor;
-    this.pCursor = (this.pCursor + 1) % POWDER_COUNT;
+    this.pCursor = (this.pCursor + 1) % this.powderCount;
     const i3 = i * 3;
     this.pPos[i3] = x;
     this.pPos[i3 + 1] = y;
@@ -260,6 +271,7 @@ export class EffectsSystem {
     this.pMaxLife[i] = life;
     this.pAlpha[i] = isIce ? 0.85 : 0.65;
     this.pIce[i] = isIce ? 1.0 : 0.0;
+    this._powderDirty = true;
   }
 
   emitBoostBurst(x, y, z, heading, isIce = false) {
@@ -267,7 +279,8 @@ export class EffectsSystem {
     const fwdZ = -Math.cos(heading);
     const rightX = Math.cos(heading);
     const rightZ = -Math.sin(heading);
-    for (let i = 0; i < 42; i++) {
+    const count = this.isMobile ? 16 : 24;
+    for (let i = 0; i < count; i++) {
       const side = (Math.random() - 0.5) * 1.4;
       this._spawnPowder(
         x - fwdX * 0.7 + rightX * side,
@@ -284,7 +297,9 @@ export class EffectsSystem {
   }
 
   emitLandingBurst(x, y, z, intensity = 1.0, isIce = false) {
-    const count = Math.floor(62 + intensity * 72);
+    const base = this.isMobile ? 22 : 34;
+    const scale = this.isMobile ? 26 : 40;
+    const count = Math.floor(base + intensity * scale);
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (2.8 + Math.random() * 7.8) * (0.7 + intensity * 0.48);
@@ -303,7 +318,8 @@ export class EffectsSystem {
   }
 
   emitCrashBurst(x, y, z, isIce = false) {
-    for (let i = 0; i < 160; i++) {
+    const count = this.isMobile ? 56 : 84;
+    for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 3.5 + Math.random() * 12.0;
       this._spawnPowder(
@@ -328,6 +344,7 @@ export class EffectsSystem {
     this.pIce.fill(0);
     this.powderGeo.attributes.aAlpha.needsUpdate = true;
     this.powderGeo.attributes.aIce.needsUpdate = true;
+    this._powderDirty = false;
     this._trailAccum = 0;
     this._wasGrounded = false;
   }
@@ -348,7 +365,7 @@ export class EffectsSystem {
       const fwdZ = -Math.cos(state.heading);
 
       this._trailAccum += dt;
-      if (this._trailAccum >= 0.020) {
+      if (this._trailAccum >= 0.022) {
         this._trailAccum = 0;
         const active = state.grounded && !state.crashed;
         const n = state.normal;
@@ -392,7 +409,7 @@ export class EffectsSystem {
         this._wasGrounded = active;
       }
 
-      // 2. Backlit powder spray OR glittering ice crystal spray scaled with speed, edge angle, slide & boost
+      // 2. Backlit powder spray OR glittering ice crystal spray scaled with speed, edge angle, brake & boost
       if (state.grounded && !state.crashed && state.speedKmh > 14) {
         const edgeMag = Math.abs(state.edgeAngle);
         const slideBoost = state.isSliding ? 2.6 : 0.0;
@@ -400,7 +417,8 @@ export class EffectsSystem {
         const spawnRate =
           (edgeMag * 215 + slideBoost * 110 + (isIce ? 62 : 52)) *
           Math.min(state.speedKmh / 48, 1.85) *
-          (1 + boost * 1.25);
+          (1 + boost * 1.25) *
+          this._sprayScale;
         const count = Math.floor(spawnRate * dt) + (Math.random() < (spawnRate * dt) % 1 ? 1 : 0);
 
         const sprayDir = state.edgeAngle >= 0 ? -1 : 1; // Sprays opposite turn lean
@@ -430,10 +448,12 @@ export class EffectsSystem {
       }
     }
 
-    // Update live powder particles
+    // Update live powder particles (skip GPU upload when idle)
     const drag = Math.exp(-2.6 * dt);
-    for (let i = 0; i < POWDER_COUNT; i++) {
+    let activeUpdated = false;
+    for (let i = 0; i < this.powderCount; i++) {
       if (this.pLife[i] <= 0) continue;
+      activeUpdated = true;
       this.pLife[i] -= dt;
       if (this.pLife[i] <= 0) {
         this.pAlpha[i] = 0;
@@ -450,10 +470,13 @@ export class EffectsSystem {
       this.pAlpha[i] = t * t * 0.76;
       this.pSize[i] += dt * 2.15;
     }
-    this.powderGeo.attributes.position.needsUpdate = true;
-    this.powderGeo.attributes.aAlpha.needsUpdate = true;
-    this.powderGeo.attributes.aSize.needsUpdate = true;
-    this.powderGeo.attributes.aIce.needsUpdate = true;
+    if (activeUpdated || this._powderDirty) {
+      this.powderGeo.attributes.position.needsUpdate = true;
+      this.powderGeo.attributes.aAlpha.needsUpdate = true;
+      this.powderGeo.attributes.aSize.needsUpdate = true;
+      this.powderGeo.attributes.aIce.needsUpdate = true;
+      this._powderDirty = false;
+    }
 
     // 3. Spindrift blowing across alpine ridges around camera
     const cx = camera.position.x;

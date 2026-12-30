@@ -321,15 +321,16 @@ const SEG_Z = 32;
 const CELL_X = CHUNK_WIDTH / SEG_X; // 4.0m
 const CELL_Z = CHUNK_LENGTH / SEG_Z; // 2.5m
 const CHUNK_POOL_SIZE = 8;
-const HIGH_LOD_DIST_SQ = 165 * 165;
+const HIGH_LOD_DIST_SQ = 90 * 90;
 const MAX_HIGH_TREES = 600;
 const MAX_LOW_TREES = 1300;
 const MAX_BOULDERS = 420;
 const GATE_INTERVAL = 115;
 
 export class TerrainSystem {
-  constructor(scene) {
+  constructor(scene, isMobile = false) {
     this.scene = scene;
+    this.isMobile = Boolean(isMobile);
     this.mapId = 'SUNRISE_RIDGE';
     this.stageMeta = STAGE_BY_ID.SUNRISE_RIDGE;
     this.endlessMode = false;
@@ -346,9 +347,13 @@ export class TerrainSystem {
     this.lastSkierChunkIdx = null;
     this.treeCount = 0;
 
-    // Reusable transform helpers
+    // Reusable transform & loop helpers (avoids per-frame GC churn)
     this._dummy = new THREE.Object3D();
     this._tmpVec = new THREE.Vector3();
+    this._sunDirTmp = new THREE.Vector3();
+    this._neededSet = new Set();
+    this._reusableChunks = [];
+    this._nearObstacles = [];
 
     this._initChunkPool();
     this._initInstancedForest();
@@ -433,7 +438,8 @@ export class TerrainSystem {
    */
   updateAtmosphereUniforms(preset) {
     if (!preset) return;
-    const sunDir = new THREE.Vector3(...preset.sunDir).normalize();
+    const sd = preset.sunDir;
+    const sunDir = this._sunDirTmp.set(sd[0], sd[1], sd[2]).normalize();
 
     const tu = this.terrainMat.userData.uniforms;
     tu.uWlSunDir.value.copy(sunDir);
@@ -823,8 +829,8 @@ export class TerrainSystem {
 
     const highGeo = buildPineHighGeometry();
     this.treeHighMesh = new THREE.InstancedMesh(highGeo, this.pineMat, MAX_HIGH_TREES);
-    this.treeHighMesh.castShadow = true;
-    this.treeHighMesh.receiveShadow = true;
+    this.treeHighMesh.castShadow = !this.isMobile;
+    this.treeHighMesh.receiveShadow = !this.isMobile;
     this.treeHighMesh.frustumCulled = false;
     this.treeHighMesh.count = 0;
     this.scene.add(this.treeHighMesh);
@@ -848,7 +854,7 @@ export class TerrainSystem {
     });
     const boulderGeo = buildBoulderGeometry();
     this.boulderMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, MAX_BOULDERS);
-    this.boulderMesh.castShadow = true;
+    this.boulderMesh.castShadow = false;
     this.boulderMesh.receiveShadow = true;
     this.boulderMesh.frustumCulled = false;
     this.boulderMesh.count = 0;
@@ -918,9 +924,9 @@ export class TerrainSystem {
     for (let i = 0; i < 10; i++) {
       const group = new THREE.Group();
       const leftPole = new THREE.Mesh(poleGeo, this._redPoleMat);
-      leftPole.castShadow = true;
+      leftPole.castShadow = false;
       const rightPole = new THREE.Mesh(poleGeo, this._redPoleMat);
-      rightPole.castShadow = true;
+      rightPole.castShadow = false;
 
       const leftFlag = new THREE.Mesh(flagGeo, this._redFlagMat);
       leftFlag.position.set(0.08, 4.15, 0);
@@ -1218,14 +1224,14 @@ export class TerrainSystem {
     const postGeo = new THREE.CylinderGeometry(0.42, 0.56, 11.2, 8);
     const lPost = new THREE.Mesh(postGeo, timberMat);
     lPost.position.set(-archSpan, 4.8, 0);
-    lPost.castShadow = true;
+    lPost.castShadow = false;
     const rPost = lPost.clone();
     rPost.position.x = archSpan;
     this.finishGroup.add(lPost, rPost);
 
     const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(archSpan * 2 + 3.2, 0.88, 0.92), darkLogMat);
     crossBeam.position.set(0, 9.6, 0);
-    crossBeam.castShadow = true;
+    crossBeam.castShadow = false;
     this.finishGroup.add(crossBeam);
 
     // Canvas banner reading BASECAMP · 2000M (fallback solid banner in Node)
@@ -1293,7 +1299,7 @@ export class TerrainSystem {
 
     const wall = new THREE.Mesh(new THREE.BoxGeometry(10.5, 5.2, 8.2), timberMat);
     wall.position.set(0, 2.2, 0);
-    wall.castShadow = true;
+    wall.castShadow = false;
     wall.receiveShadow = true;
     lodge.add(wall);
 
@@ -1303,7 +1309,7 @@ export class TerrainSystem {
     roofGeo.scale(1.05, 1.0, 0.92);
     const roof = new THREE.Mesh(roofGeo, roofSnowMat);
     roof.position.set(0, 7.6, 0);
-    roof.castShadow = true;
+    roof.castShadow = false;
     lodge.add(roof);
 
     // Stone chimney
@@ -1835,10 +1841,12 @@ export class TerrainSystem {
 
     if (chunksChanged) {
       this.lastSkierChunkIdx = skierChunkIdx;
-      const neededSet = new Set();
+      const neededSet = this._neededSet;
+      neededSet.clear();
       for (let i = minNeeded; i <= maxNeeded; i++) neededSet.add(i);
 
-      const reusable = [];
+      const reusable = this._reusableChunks;
+      reusable.length = 0;
       for (const chunk of this.chunks) {
         if (chunk.chunkIdx === null || !neededSet.has(chunk.chunkIdx)) {
           if (chunk.chunkIdx !== null) this.activeChunkMap.delete(chunk.chunkIdx);
@@ -1888,7 +1896,8 @@ export class TerrainSystem {
   }
 
   getObstaclesNear(z, range = 22) {
-    const out = [];
+    const out = this._nearObstacles;
+    out.length = 0;
     const lo = z - range;
     const hi = z + range;
     for (const chunk of this.chunks) {

@@ -151,20 +151,6 @@ export class SkiPhysics {
     this._lastPbSaveDist = 0;
   }
 
-  logDownhillCheck() {
-    if (!import.meta.env?.DEV) return;
-    this.terrain.getNormal(0, 0, this.normal);
-    const g = 26.5 * (this.preset?.gravityScale ?? 1.0);
-    console.log('[WHITE LINE] Downhill gravity check:', {
-      preset: this.preset?.name,
-      z: this.z,
-      heightAt0: Number(this.terrain.getHeight(0, 0).toFixed(2)),
-      heightAtMinus40: Number(this.terrain.getHeight(0, -40).toFixed(2)),
-      normalZ: Number(this.normal.z.toFixed(3)),
-      gSlopeZ: Number((g * this.normal.y * this.normal.z).toFixed(2))
-    });
-  }
-
   /**
    * Real-time tick for slow-motion decay so 0.18s slow-mo feels exact in wall time.
    */

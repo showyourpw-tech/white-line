@@ -33,8 +33,8 @@ export const DICT = {
     'title.unlockOff': '전체 해금: OFF',
     'title.help': '조작법',
     'title.tutorial': '튜토리얼',
-    'title.hint': 'A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴',
-    'run.hint': 'A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · B 후방 · C 카메라 · P 일시정지',
+    'title.hint': 'A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · C 카메라 · R 재시작 · P 일시정지 · M 소리/메뉴',
+    'run.hint': 'A/D 카빙 · W 가속 · S 감속 · SPACE 점프 · SHIFT+방향키 트릭 · C 카메라 · P 일시정지',
 
     // Stage cards & status
     'stage.1.tag': 'STAGE 1',
@@ -58,14 +58,11 @@ export const DICT = {
     'hud.pts': '점수',
     'hud.boost': '부스트',
     'hud.bear': '곰',
-    'hud.rear': '후방',
     'hud.sfx': '소리',
     'hud.goalLeft': '{code} · {remain}M 남음',
     'hud.goalEndless': '무한 · {code}',
     'cam.CHASE': '추격캠',
     'cam.FPV': '고글캠',
-    'cam.DRONE': '드론캠',
-    'cam.CINEMATIC': '시네마틱',
 
     // Mobile buttons
     'mobile.slide': '감속',
@@ -164,8 +161,7 @@ export const DICT = {
     'controls.k.slide': '감속 (브레이크 · 타이트 턴)',
     'controls.k.jump': '점프 (공중 홀드: 그랩)',
     'controls.k.trick': '백플립 · 스핀 · 그랩',
-    'controls.k.cam': '카메라 전환 (추격 / 고글 / 드론 / 시네마틱)',
-    'controls.k.rear': '후방 시점 (누르는 동안)',
+    'controls.k.cam': '카메라 전환 (추격 / 고글)',
     'controls.k.pause': '일시정지 / 종료 시 메인 메뉴',
     'controls.k.restart': '재시작 / 소리 · 메인 메뉴',
     'controls.s1.desc': '스키 / 황금빛 아침 설원 2,000m (입문·리듬)',
@@ -211,8 +207,8 @@ export const DICT = {
     'title.unlockOff': 'ALL UNLOCK: OFF',
     'title.help': 'HOW TO PLAY',
     'title.tutorial': 'TUTORIAL',
-    'title.hint': 'A/D CARVE · W BOOST · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · R RESET · P PAUSE · M SFX/MENU',
-    'run.hint': 'A/D CARVE · W BOOST · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · B REAR · C CAM · P PAUSE',
+    'title.hint': 'A/D CARVE · W BOOST · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · C CAM · R RESET · P PAUSE · M SFX/MENU',
+    'run.hint': 'A/D CARVE · W BOOST · S BRAKE · SPACE JUMP · SHIFT+DIR TRICK · C CAM · P PAUSE',
 
     // Stage cards & status
     'stage.1.tag': 'STAGE 1',
@@ -236,14 +232,11 @@ export const DICT = {
     'hud.pts': 'PTS',
     'hud.boost': 'BOOST',
     'hud.bear': 'BEAR',
-    'hud.rear': 'REAR',
     'hud.sfx': 'SFX',
     'hud.goalLeft': '{code} · {remain}M LEFT',
     'hud.goalEndless': '{code} · ENDLESS',
     'cam.CHASE': 'CHASE',
     'cam.FPV': 'FPV',
-    'cam.DRONE': 'DRONE',
-    'cam.CINEMATIC': 'CINEMATIC',
 
     // Mobile buttons
     'mobile.slide': 'BRAKE',
@@ -342,8 +335,7 @@ export const DICT = {
     'controls.k.slide': 'Brake (decelerate & tight turns)',
     'controls.k.jump': 'Jump (hold in air: Grab)',
     'controls.k.trick': 'Backflip · Spin · Grab',
-    'controls.k.cam': 'Camera (CHASE / FPV / DRONE / CINEMATIC)',
-    'controls.k.rear': 'Hold to look back',
+    'controls.k.cam': 'Camera (CHASE / FPV)',
     'controls.k.pause': 'Pause / Main Menu on summary',
     'controls.k.restart': 'Restart / SFX · Main Menu',
     'controls.s1.desc': 'Skis / Golden morning alpine snow 2,000m (Flow & rhythm)',

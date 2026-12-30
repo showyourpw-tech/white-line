@@ -28,8 +28,6 @@ import {
 } from './i18n.js';
 
 const FIXED_DT = 1 / 60;
-const SHADOW_MAP_SIZE = 2048;
-const SHADOW_SPAN = 42;
 
 function getInitialPresetForStage(stageId) {
   if (stageId === 'GLACIER_RIVER') return GLACIER_RIVER_PRESET;
@@ -40,11 +38,18 @@ function getInitialPresetForStage(stageId) {
 function init() {
   inject();
   const canvas = document.getElementById('game-canvas');
+  const isMobile =
+    window.matchMedia('(pointer: coarse)').matches ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.innerWidth <= 720;
+  const SHADOW_MAP_SIZE = isMobile ? 512 : 1024;
+  const SHADOW_SPAN = isMobile ? 28 : 34;
 
-  // Renderer: balanced ACES filmic golden hour
+  // Renderer: lightweight ACES filmic golden hour
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isMobile,
     powerPreference: 'high-performance'
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -66,9 +71,6 @@ function init() {
     4500
   );
   scene.add(camera);
-
-  // Rearview PiP mirror camera (rendered via setScissorTest on the SAME WebGLRenderer!)
-  const rearCamera = new THREE.PerspectiveCamera(40, 2.6, 0.2, 2200);
 
   let viewW = Math.max(1, window.innerWidth);
   let viewH = Math.max(1, window.innerHeight);
@@ -100,12 +102,12 @@ function init() {
   scene.add(fillLight);
 
   // Core game modules
-  const terrain = new TerrainSystem(scene);
+  const terrain = new TerrainSystem(scene, isMobile);
   const skier = new SkierModel(scene, terrain);
   skier.attachFpvRigToCamera(camera);
 
   const audio = new AudioEngine();
-  const effects = new EffectsSystem(scene, terrain);
+  const effects = new EffectsSystem(scene, terrain, isMobile);
   const camCtrl = new CameraController(camera, terrain, skier);
 
   let currentLang = loadLang();
@@ -153,7 +155,7 @@ function init() {
       ui.setStageHud(STAGE_BY_ID[selectedStageId], rec, isEndless);
       ui.setPresetName(currentPreset.name);
       if (appMode === 'PLAYING') {
-        ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
+        ui.updateHUD(physics, camCtrl.modeLabel, bear);
       }
     },
     onSelectGameMode: (mode) => {
@@ -288,7 +290,8 @@ function init() {
   function syncViewport() {
     viewW = Math.max(1, window.innerWidth);
     viewH = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = ui.isMobileViewport() ? 1.0 : 1.25;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(viewW, viewH, true);
     camera.aspect = viewW / viewH;
     camera.updateProjectionMatrix();
@@ -618,7 +621,6 @@ function init() {
     applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
     physics.reset({ endlessMode: isEndless });
-    physics.logDownhillCheck();
     effects.reset();
     bear.reset(physics);
     camCtrl.setMode('CHASE');
@@ -631,7 +633,7 @@ function init() {
     ui.setAppMode('PLAYING');
     ui.showStageIntro(meta, isEndless);
     ui.showRunHint();
-    ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
+    ui.updateHUD(physics, camCtrl.modeLabel, bear);
   }
 
   function returnToTitle() {
@@ -725,8 +727,6 @@ function init() {
         score: physics.score,
         airTime: Number(physics.airTime.toFixed(2)),
         peakAirHeight: Number(physics.peakAirHeight.toFixed(2)),
-        rearViewActive: appMode === 'PLAYING' && bear.enabled && !camCtrl.isLookingBack,
-        lookingBack: Boolean(camCtrl.isLookingBack),
         grounded: physics.grounded,
         crashed: physics.crashed,
         timeScale: physics.timeScale,
@@ -861,7 +861,6 @@ function init() {
   }
 
   const mainFocusVec = new THREE.Vector3();
-  const rearFocusVec = new THREE.Vector3();
 
   // Main render loop
   function animate(now) {
@@ -882,7 +881,7 @@ function init() {
       terrain.update(focusX, focusZ + 35, false, elapsed);
       bear.update(physics, effects, rawDt, true, currentPreset);
       ghost.update(physics, rawDt, true);
-      camCtrl.update(physics, rawDt, 0, false, bear);
+      camCtrl.update(physics, rawDt, 0);
       effects.update(physics, camera, rawDt, true);
       updateShadowLight(focusX, terrain.getHeight(focusX, focusZ), focusZ);
       audio.update(physics, true, 0);
@@ -891,18 +890,16 @@ function init() {
     } else if (appMode === 'TUTORIAL') {
       const frameInput = ui.consumeFrameInput();
       accumulator += rawDt;
-      let usedJump = false;
       while (accumulator >= FIXED_DT) {
-        const stepInput = usedJump ? { ...frameInput, jumpPressed: false } : frameInput;
-        physics.step(stepInput, FIXED_DT);
-        usedJump = true;
+        physics.step(frameInput, FIXED_DT);
+        frameInput.jumpPressed = false;
         accumulator -= FIXED_DT;
       }
       terrain.update(physics.x, physics.z, false, elapsed);
       skier.update(physics, rawDt);
       ghost.update(physics, rawDt, true);
       bear.update(physics, effects, rawDt, true, currentPreset);
-      camCtrl.update(physics, rawDt, 0, false, bear);
+      camCtrl.update(physics, rawDt, 0);
       effects.update(physics, camera, rawDt, false);
       updateShadowLight(physics.x, physics.y, physics.z - 12);
       audio.update(physics, false, 0);
@@ -913,12 +910,9 @@ function init() {
       accumulator += scaledDt;
 
       const frameInput = ui.consumeFrameInput();
-      let usedJump = false;
-
       while (accumulator >= FIXED_DT) {
-        const stepInput = usedJump ? { ...frameInput, jumpPressed: false } : frameInput;
-        physics.step(stepInput, FIXED_DT);
-        usedJump = true;
+        physics.step(frameInput, FIXED_DT);
+        frameInput.jumpPressed = false;
         accumulator -= FIXED_DT;
       }
 
@@ -930,76 +924,25 @@ function init() {
       skier.update(physics, scaledDt);
       ghost.update(physics, scaledDt, false);
       bear.update(physics, effects, scaledDt, appMode === 'FINISHED', currentPreset);
-      camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger, frameInput.lookBack, bear);
+      camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger);
       effects.update(physics, camera, scaledDt, false);
       updateShadowLight(physics.x, physics.y, physics.z - 12);
       audio.update(physics, appMode === 'FINISHED', appMode === 'FINISHED' ? 0 : bear.danger);
       if (appMode === 'PLAYING') {
-        ui.updateHUD(physics, camCtrl.modeLabel, bear, camCtrl.isLookingBack);
+        ui.updateHUD(physics, camCtrl.modeLabel, bear);
       }
     }
 
-    // 1. Primary full-viewport pass (dither-fade obstructing pine canopies in DRONE / CINEMATIC / B look-back)
-    if (
-      appMode === 'PLAYING' &&
-      (camCtrl.mode === 'DRONE' || camCtrl.mode === 'CINEMATIC' || camCtrl.isLookingBack)
-    ) {
-      if (camCtrl.isLookingBack && bear.enabled && !bear.caught) {
-        mainFocusVec.set(bear.x, bear.y + 1.2, bear.z);
-      } else {
-        mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
-      }
-      terrain.updatePineSightline(camera.position, mainFocusVec, 1.0);
-    } else if (appMode === 'PLAYING' && camCtrl.mode === 'CHASE') {
+    // Dither-fade obstructing pine canopies gently in CHASE mode
+    if (appMode === 'PLAYING' && camCtrl.mode === 'CHASE') {
       mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
       terrain.updatePineSightline(camera.position, mainFocusVec, 0.35);
     } else {
       terrain.updatePineSightline(null, null, 0.0);
     }
 
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, viewW, viewH);
-    renderer.autoClear = true;
     skyDome.position.copy(camera.position);
     renderer.render(scene, camera);
-
-    // 2. Lightweight Rearview Mirror PiP pass via scissor (zero extra WebGLRenderer!)
-    if (appMode === 'PLAYING' && bear.enabled && !camCtrl.isLookingBack) {
-      const rect = ui.getRearviewRect();
-      if (rect) {
-        const inset = 3;
-        const rx = Math.max(0, Math.round(rect.left + inset));
-        const rw = Math.max(10, Math.round(rect.width - inset * 2));
-        const rh = Math.max(10, Math.round(rect.height - inset * 2));
-        const ry = Math.max(0, Math.round(viewH - rect.bottom + inset));
-
-        camCtrl.updateRearCamera(rearCamera, physics, bear, rw / rh);
-        rearFocusVec.set(bear.x, bear.y + 1.2, bear.z);
-        terrain.updatePineSightline(rearCamera.position, rearFocusVec, 1.0);
-
-        const prevSkierVis = skier.group.visible;
-        const prevFpvVis = skier.fpvRig.visible;
-        const prevPowderVis = effects.powderPoints.visible;
-        skier.group.visible = false;
-        skier.fpvRig.visible = false;
-        effects.powderPoints.visible = false;
-        skyDome.position.copy(rearCamera.position);
-
-        renderer.autoClear = false;
-        renderer.setScissorTest(true);
-        renderer.setScissor(rx, ry, rw, rh);
-        renderer.setViewport(rx, ry, rw, rh);
-        renderer.clear(true, true, true);
-        renderer.render(scene, rearCamera);
-
-        renderer.setScissorTest(false);
-        renderer.setViewport(0, 0, viewW, viewH);
-        renderer.autoClear = true;
-        skier.group.visible = prevSkierVis;
-        skier.fpvRig.visible = prevFpvVis;
-        effects.powderPoints.visible = prevPowderVis;
-      }
-    }
   }
 
   requestAnimationFrame(animate);
