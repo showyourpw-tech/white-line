@@ -2094,143 +2094,321 @@ body {
   max-height: min(88vh, 740px);
 }
 
-/* ==================== Pre-run Mobile Tutorial Overlay ==================== */
-.mobile-tutorial-overlay {
+/* ==================== Compact Interactive Tutorial HUD ==================== */
+.tutorial-hud {
   position: fixed;
   inset: 0;
-  z-index: 22;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(6, 12, 24, 0.66);
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
+  z-index: 14;
+  pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  pointer-events: none;
   transition: opacity 0.22s ease, visibility 0.22s;
 }
 
-.mobile-tutorial-overlay.visible {
+.tutorial-hud.visible {
   opacity: 1;
   visibility: visible;
-  pointer-events: auto;
 }
 
-.mobile-tut-card {
-  width: min(352px, calc(100vw - 28px));
-  background: rgba(15, 23, 42, 0.9);
+.tut-step-pill {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 110px));
+  padding: 0.56rem 0.85rem 0.62rem;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 18px;
-  padding: 1.15rem 1.2rem 1.05rem;
-  box-shadow: 0 18px 50px rgba(4, 10, 22, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px rgba(4, 10, 22, 0.48);
   display: flex;
   flex-direction: column;
-  gap: 0.78rem;
-  cursor: pointer;
+  gap: 0.28rem;
+  transition: opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 
-.mobile-tut-header {
+.tut-step-pill.hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.tut-step-pill.check {
+  background: rgba(12, 54, 46, 0.82);
+  border-color: rgba(74, 240, 186, 0.88);
+  box-shadow: 0 10px 30px rgba(16, 185, 129, 0.34);
+}
+
+.tut-pill-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
 
-.mobile-tut-title {
-  margin: 0;
-  font-size: 0.88rem;
+.tut-step-num {
+  font-size: 0.64rem;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
+  color: #ffd166;
+  font-variant-numeric: tabular-nums;
+}
+
+.tut-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tut-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: background 0.2s ease, transform 0.2s ease, width 0.2s ease;
+}
+
+.tut-dot.active {
+  width: 16px;
+  background: #ffd166;
+}
+
+.tut-dot.done {
+  background: #34d399;
+}
+
+.tut-speed {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(226, 238, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.tut-pill-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.tut-step-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: #f8fbff;
 }
 
-.mobile-tut-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-
-.mobile-tut-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  padding: 0.54rem 0.7rem;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.mobile-tut-key {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  padding: 0.14rem 0.52rem;
+.tut-check-badge {
+  display: none;
+  padding: 0.1rem 0.46rem;
   border-radius: 999px;
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #f1f5f9;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  letter-spacing: 0.08em;
+  color: #052e22;
+  background: #4ade80;
 }
 
-.mobile-tut-key.key-boost {
-  color: #e6fbff;
-  background: rgba(14, 140, 178, 0.48);
-  border-color: rgba(102, 232, 255, 0.72);
-}
-
-.mobile-tut-key.key-jump {
-  color: #fff6e0;
-  background: rgba(217, 119, 36, 0.48);
-  border-color: rgba(255, 206, 128, 0.76);
-}
-
-.mobile-tut-desc {
-  font-size: 0.74rem;
-  line-height: 1.4;
-  color: rgba(226, 236, 248, 0.9);
-}
-
-.tut-checkbox {
+.tut-step-pill.check .tut-check-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.48rem;
-  align-self: flex-start;
-  padding: 0.2rem 0.1rem;
-  font-size: 0.72rem;
-  color: rgba(218, 232, 248, 0.85);
-  cursor: pointer;
-  user-select: none;
 }
 
-.tut-checkbox input {
-  width: 16px;
-  height: 16px;
-  accent-color: #38d9ff;
+.tut-step-desc {
+  font-size: 0.72rem;
+  line-height: 1.32;
+  color: rgba(226, 236, 248, 0.92);
+}
+
+.tut-progress-bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 0.14rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+#tut-progress-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38d9ff, #ffd166);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.08s linear;
+}
+
+.tut-step-pill.check #tut-progress-fill {
+  background: #34d399;
+}
+
+.tut-skip-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 12px));
+  right: max(12px, env(safe-area-inset-right, 12px));
+  pointer-events: auto;
+  appearance: none;
+  padding: 0.44rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: rgba(242, 247, 255, 0.92);
+  font-family: var(--wl-font);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.tut-skip-btn:hover,
+.tut-skip-btn:active {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: rgba(255, 255, 255, 0.82);
+}
+
+.tut-complete-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -46%) scale(0.96);
+  width: min(336px, calc(100vw - 32px));
+  padding: 1.35rem 1.25rem 1.15rem;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(74, 240, 186, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 20px 52px rgba(4, 10, 22, 0.72), 0 0 36px rgba(16, 185, 129, 0.24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.68rem;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+}
+
+.tut-complete-card.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.tut-ready-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #052e22;
+  background: linear-gradient(135deg, #4ade80, #38d9ff);
+  box-shadow: 0 0 20px rgba(74, 222, 128, 0.48);
+}
+
+.tut-ready-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f8fbff;
 }
 
 .tut-start-btn {
   width: 100%;
-  margin-top: 0.1rem;
-  padding: 0.78rem 1rem;
+  margin-top: 0.2rem;
+  padding: 0.82rem 1rem;
   border-radius: 12px;
-  border-color: rgba(255, 206, 128, 0.86);
-  background: rgba(217, 119, 36, 0.48);
+  border-color: rgba(255, 206, 128, 0.88);
+  background: rgba(217, 119, 36, 0.56);
   color: #fff8e6;
   font-weight: 700;
   font-size: 0.78rem;
-  letter-spacing: 0.18em;
-  box-shadow: 0 0 20px rgba(255, 178, 72, 0.28);
+  letter-spacing: 0.14em;
+  box-shadow: 0 0 22px rgba(255, 178, 72, 0.3);
 }
 
 .tut-start-btn:hover,
 .tut-start-btn:active {
-  background: rgba(217, 119, 36, 0.72);
+  background: rgba(217, 119, 36, 0.82);
   border-color: #ffffff;
 }
+
+.tut-auto-text {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  color: rgba(202, 222, 246, 0.82);
+  font-variant-numeric: tabular-nums;
+}
+
+.tut-menu-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: rgba(200, 218, 240, 0.78);
+  font-family: var(--wl-font);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 0.24rem 0.6rem;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.tut-menu-btn:hover,
+.tut-menu-btn:active {
+  color: #ffffff;
+}
+
+@keyframes wl-tut-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.62), 0 0 16px rgba(56, 217, 255, 0.45);
+    border-color: #ffd166;
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(255, 209, 102, 0), 0 0 24px rgba(56, 217, 255, 0.72);
+    border-color: #ffffff;
+  }
+}
+
+.mobile-btn.tut-highlight {
+  animation: wl-tut-pulse 1.1s ease-in-out infinite;
+  opacity: 1;
+}
+
+@media (max-width: 720px) {
+  .tut-step-pill {
+    left: 10px;
+    transform: none;
+    width: calc(100vw - 102px);
+    padding: 0.46rem 0.7rem 0.5rem;
+    gap: 0.2rem;
+  }
+
+  .tut-step-title {
+    font-size: 0.78rem;
+  }
+
+  .tut-step-desc {
+    font-size: 0.66rem;
+  }
+
+  .tut-skip-btn {
+    padding: 0.42rem 0.68rem;
+    font-size: 0.6rem;
+  }
+}
+
 
 

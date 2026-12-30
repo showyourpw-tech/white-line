@@ -91,6 +91,7 @@ export class SkiPhysics {
     this.surface = this.terrain.getSurfaceType ? this.terrain.getSurfaceType(0, 0) : 'snow';
     this.biomeIndex = 0;
     this.endlessMode = Boolean(options?.endlessMode);
+    this.tutorialMode = Boolean(options?.tutorialMode);
     this._lastEndlessMilestone = 0;
     const initialBiome = this.terrain.getBiomeAtDistance ? this.terrain.getBiomeAtDistance(0)?.biome : null;
     this.biomeName = initialBiome?.name || (this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'SUNRISE RIDGE');
@@ -335,7 +336,14 @@ export class SkiPhysics {
       const snowBankDrag = isGlacier && !isIce ? 0.36 : 0;
       const edgeDrag = Math.abs(this.edgeAngle) * (isIce ? 0.09 : 0.14) + (this.isSliding ? 1.55 : 0) + snowBankDrag;
       const speedLoss = (aeroDrag * vFwd * Math.abs(vFwd) + edgeDrag * vFwd) * dt;
-      const newVFwd = Math.max(0, vFwd - speedLoss);
+      let newVFwd = Math.max(0, vFwd - speedLoss);
+      if (this.tutorialMode) {
+        if (this.isSliding) {
+          newVFwd = Math.max(5.5, newVFwd);
+        } else if (!this.isTucking && newVFwd < 10.0) {
+          newVFwd = 10.0;
+        }
+      }
 
       this.vx = fwdX * newVFwd + rightX * newVLat;
       this.vz = fwdZ * newVFwd + rightZ * newVLat;
@@ -647,6 +655,10 @@ export class SkiPhysics {
     // Derived telemetry
     this.speed = Math.hypot(this.vx, this.vz);
     this.speedKmh = this.speed * 3.6;
+    if (this.tutorialMode) {
+      this.distance = Math.max(this.distance, -this.z);
+      return;
+    }
     this.distance = Math.max(this.distance, -this.z);
     this.distanceScore = Math.floor(this.distance);
     this.score = this.distanceScore + this.bonusScore;
@@ -707,6 +719,9 @@ export class SkiPhysics {
   }
 
   _getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult) {
+    if (this.tutorialMode) {
+      return this.isTucking ? 42.0 : 32.0;
+    }
     let absCap = 55.55; // 200 km/h Stage 1 & Stage 3 snow
     if (isGlacier) {
       absCap = isIce ? 59.72 : 34.0; // 215 km/h Stage 2 Glacier ice, slower snowbank
@@ -816,11 +831,12 @@ export class SkiPhysics {
   }
 
   triggerBearCatch() {
-    if (this.crashed) return;
+    if (this.tutorialMode || this.crashed) return;
     this._triggerCrash('CAUGHT BY BEAR');
   }
 
   _triggerCrash(reason = 'WIPEOUT') {
+    if (this.tutorialMode) return;
     this.crashed = true;
     this.crashReason = reason;
     this.crashTime = 0;

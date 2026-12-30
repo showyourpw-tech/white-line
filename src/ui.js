@@ -5,7 +5,7 @@ import {
   localizeStageMeta
 } from './i18n.js';
 
-const MOBILE_TUT_DISMISSED_KEY = 'whiteline_mobile_tut_dismissed_v1';
+const TUTORIAL_DONE_KEY = 'whiteline_tutorial_done_v1';
 
 export class UIController {
   constructor(handlers = {}) {
@@ -77,7 +77,6 @@ export class UIController {
     this.pauseScreen = document.getElementById('pause-screen');
     this.pauseBearBtn = document.getElementById('pause-bear-btn');
     this.pauseGhostBtn = document.getElementById('pause-ghost-btn');
-    this.pauseTutorialBtn = document.getElementById('pause-tutorial-btn');
     this.pauseHelpBtn = document.getElementById('pause-help-btn');
     this.resumeBtn = document.getElementById('resume-btn');
     this.pauseRestartBtn = document.getElementById('pause-restart-btn');
@@ -87,10 +86,20 @@ export class UIController {
     this.controlsCloseBtn = document.getElementById('controls-close-btn');
     this.controlsDoneBtn = document.getElementById('controls-done-btn');
 
-    this.mobileTutorialOverlay = document.getElementById('mobile-tutorial-overlay');
-    this.tutCloseBtn = document.getElementById('tut-close-btn');
-    this.tutDontShow = document.getElementById('tut-dont-show');
-    this.tutStartBtn = document.getElementById('tut-start-btn');
+    this.tutorialHud = document.getElementById('tutorial-hud');
+    this.tutStepPill = document.getElementById('tut-step-pill');
+    this.tutStepNum = document.getElementById('tut-step-num');
+    this.tutDots = Array.from(document.querySelectorAll('#tutorial-hud .tut-dot'));
+    this.tutSpeed = document.getElementById('tut-speed');
+    this.tutStepTitle = document.getElementById('tut-step-title');
+    this.tutCheckBadge = document.getElementById('tut-check-badge');
+    this.tutStepDesc = document.getElementById('tut-step-desc');
+    this.tutProgressFill = document.getElementById('tut-progress-fill');
+    this.tutSkipBtn = document.getElementById('tut-skip-btn');
+    this.tutCompleteCard = document.getElementById('tut-complete-card');
+    this.tutGoBtn = document.getElementById('tut-go-btn');
+    this.tutAutoText = document.getElementById('tut-auto-text');
+    this.tutMenuBtn = document.getElementById('tut-menu-btn');
 
     this.finishScreen = document.getElementById('finish-screen');
     this.finishKicker = document.getElementById('finish-kicker');
@@ -169,8 +178,8 @@ export class UIController {
     this._lastFinishArgs = null;
     this._lastCrashArgs = null;
     this._modalOpen = false;
-    this._tutorialOpen = false;
-    this._tutorialSource = 'PLAY';
+    this._tutorialComplete = false;
+    this._lastTutorialArgs = null;
     this._runHintTimer = null;
     this._runHintDismissArmed = false;
     this._speedLinesPhase = 0;
@@ -279,47 +288,31 @@ export class UIController {
       this.titleTutorialBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         unlockAudio();
-        this.handlers.onOpenTutorial?.('TITLE');
+        this.handlers.onStartTutorial?.('TITLE');
       });
     }
 
-    if (this.pauseTutorialBtn) {
-      this.pauseTutorialBtn.addEventListener('click', (e) => {
+    if (this.tutSkipBtn) {
+      this.tutSkipBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         unlockAudio();
-        this.handlers.onOpenTutorial?.('PAUSED');
+        this.handlers.onSkipTutorial?.();
       });
     }
 
-    if (this.tutDontShow) {
-      this.tutDontShow.addEventListener('change', (e) => {
-        this.setMobileTutorialDismissed(Boolean(e.target.checked));
-      });
-    }
-
-    if (this.tutCloseBtn) {
-      this.tutCloseBtn.addEventListener('click', (e) => {
+    if (this.tutGoBtn) {
+      this.tutGoBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         unlockAudio();
-        this.handlers.onCloseTutorial?.();
+        this.handlers.onStartGameFromTutorial?.();
       });
     }
 
-    if (this.tutStartBtn) {
-      this.tutStartBtn.addEventListener('click', (e) => {
+    if (this.tutMenuBtn) {
+      this.tutMenuBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         unlockAudio();
-        this.handlers.onConfirmTutorial?.();
-      });
-    }
-
-    if (this.mobileTutorialOverlay) {
-      this.mobileTutorialOverlay.addEventListener('click', (e) => {
-        if (e.target.closest('.tut-checkbox') || e.target.closest('#tut-close-btn') || e.target.closest('input')) {
-          return;
-        }
-        unlockAudio();
-        this.handlers.onConfirmTutorial?.();
+        this.handlers.onTutorialMainMenu?.();
       });
     }
 
@@ -447,20 +440,6 @@ export class UIController {
 
       if (e.repeat) return;
 
-      // Close tutorial overlay or controls modal first on Escape
-      if (this._tutorialOpen) {
-        if (code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          this.handlers.onCloseTutorial?.();
-        } else if (code === 'Enter' || code === 'Space') {
-          e.preventDefault();
-          e.stopPropagation();
-          this.handlers.onConfirmTutorial?.();
-        }
-        return;
-      }
-
       // Close controls modal first on Escape without leaving pause
       if (this._modalOpen) {
         if (code === 'Escape' || (e.key || '').toLowerCase() === 'escape') {
@@ -485,6 +464,33 @@ export class UIController {
       }
 
       const keyLower = (e.key || '').toLowerCase();
+      if (this._lastActiveMode === 'TUTORIAL') {
+        if (code === 'Escape' || keyLower === 'escape') {
+          e.preventDefault();
+          this.handlers.onSkipTutorial?.();
+          return;
+        }
+        if (this._tutorialComplete && (code === 'Enter' || code === 'Space')) {
+          e.preventDefault();
+          this.handlers.onStartGameFromTutorial?.();
+          return;
+        }
+        if (code === 'KeyP' || keyLower === 'p' || code === 'KeyR' || keyLower === 'r') {
+          return;
+        }
+        if (code === 'KeyM' || keyLower === 'm') {
+          this.handlers.onToggleMute?.();
+          return;
+        }
+        if (code === 'KeyC') {
+          this.handlers.onCycleCamera?.();
+        } else if (code === 'Space') {
+          this.input.jumpPressed = true;
+        }
+        this._syncInput(e);
+        return;
+      }
+
       if (code === 'Escape' || code === 'KeyP' || keyLower === 'p') {
         if (this._lastActiveMode === 'PLAYING' || this._lastActiveMode === 'PAUSED') {
           this.handlers.onTogglePause?.();
@@ -735,51 +741,120 @@ export class UIController {
     return this.isTouchDevice || window.innerWidth <= 720;
   }
 
-  isMobileTutorialDismissed() {
+  isTutorialCompleted() {
     try {
-      return window.localStorage.getItem(MOBILE_TUT_DISMISSED_KEY) === '1';
+      return (
+        window.localStorage.getItem(TUTORIAL_DONE_KEY) === '1' ||
+        window.localStorage.getItem('whiteline_mobile_tut_dismissed_v1') === '1'
+      );
     } catch {
       return false;
     }
   }
 
-  setMobileTutorialDismissed(dismissed) {
+  setTutorialCompleted(done) {
     try {
-      if (dismissed) window.localStorage.setItem(MOBILE_TUT_DISMISSED_KEY, '1');
-      else window.localStorage.removeItem(MOBILE_TUT_DISMISSED_KEY);
+      if (done) window.localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+      else window.localStorage.removeItem(TUTORIAL_DONE_KEY);
     } catch {
       // ignore storage errors
     }
-    if (this.tutDontShow) this.tutDontShow.checked = Boolean(dismissed);
   }
 
-  openMobileTutorial(source = 'PLAY') {
-    if (!this.mobileTutorialOverlay) return;
-    this._tutorialOpen = true;
-    this._tutorialSource = source;
-    if (this.tutDontShow) {
-      this.tutDontShow.checked = this.isMobileTutorialDismissed();
+  clearTransientInputs() {
+    this._keyState.clear();
+    this._steerPointers.clear();
+    this._touchState.left = false;
+    this._touchState.right = false;
+    this._touchState.tuck = false;
+    this._touchState.slide = false;
+    this._touchState.jump = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.tuck = false;
+    this.input.slide = false;
+    this.input.shift = false;
+    this.input.lookBack = false;
+    this.input.jumpPressed = false;
+    this.input.jumpHeld = false;
+    [this.btnTuck, this.btnSlide, this.btnJump, this.btnCam].forEach((btn) => {
+      btn?.classList.remove('pressed', 'tut-highlight');
+    });
+  }
+
+  updateTutorialHUD(args = {}) {
+    const {
+      stepIndex = 0,
+      progress = 0,
+      speedKmh = 0,
+      checking = false,
+      complete = false,
+      autoSec = 3
+    } = args;
+    this._lastTutorialArgs = { stepIndex, progress, speedKmh, checking, complete, autoSec };
+    this._tutorialComplete = Boolean(complete);
+
+    const clampedStep = Math.max(0, Math.min(3, stepIndex));
+    const stepNum = clampedStep + 1;
+    const isMobile = this.isMobileViewport();
+
+    if (this.tutStepPill) {
+      this.tutStepPill.classList.toggle('hidden', Boolean(complete));
+      this.tutStepPill.classList.toggle('check', Boolean(checking && !complete));
     }
-    if (this.tutStartBtn) {
-      this.tutStartBtn.textContent = t(
+    if (this.tutStepNum) {
+      this.tutStepNum.textContent = `${stepNum}/4`;
+    }
+    if (this.tutDots) {
+      this.tutDots.forEach((dot, idx) => {
+        dot.classList.toggle('done', idx < clampedStep || Boolean(complete) || (checking && idx === clampedStep));
+        dot.classList.toggle('active', !complete && !checking && idx === clampedStep);
+      });
+    }
+    if (this.tutSpeed) {
+      this.tutSpeed.textContent = `${Math.round(speedKmh)} KM/H`;
+    }
+    if (this.tutStepTitle) {
+      this.tutStepTitle.textContent = t(this.lang, `tut.step${stepNum}.title`);
+    }
+    if (this.tutStepDesc) {
+      this.tutStepDesc.textContent = t(
         this.lang,
-        source === 'PAUSED' ? 'tut.tapResume' : 'tut.tapStart'
+        `tut.step${stepNum}.${isMobile ? 'mobile' : 'pc'}`
       );
     }
-    this.mobileTutorialOverlay.classList.add('visible');
-    this.mobileTutorialOverlay.setAttribute('aria-hidden', 'false');
-  }
+    if (this.tutProgressFill) {
+      const pct = checking || complete ? 1 : Math.max(0, Math.min(1, progress));
+      this.tutProgressFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+    }
+    if (this.tutCompleteCard) {
+      this.tutCompleteCard.classList.toggle('visible', Boolean(complete));
+    }
+    if (this.tutAutoText && complete) {
+      this.tutAutoText.textContent = t(this.lang, 'tut.autoStart', {
+        sec: Math.max(1, Math.ceil(autoSec))
+      });
+    }
 
-  closeMobileTutorial() {
-    if (!this.mobileTutorialOverlay) return;
-    this._tutorialOpen = false;
-    this.mobileTutorialOverlay.classList.remove('visible');
-    this.mobileTutorialOverlay.setAttribute('aria-hidden', 'true');
+    if (this.btnTuck) {
+      this.btnTuck.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 1);
+    }
+    if (this.btnSlide) {
+      this.btnSlide.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 2);
+    }
+    if (this.btnJump) {
+      this.btnJump.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 3);
+    }
+
+    this.syncMobileControlsVisibility();
   }
 
   syncMobileControlsVisibility() {
     if (!this.mobileControls) return;
-    const show = this._lastActiveMode === 'PLAYING' && !this._tutorialOpen && this.isMobileViewport();
+    const show =
+      (this._lastActiveMode === 'PLAYING' ||
+        (this._lastActiveMode === 'TUTORIAL' && !this._tutorialComplete)) &&
+      this.isMobileViewport();
     this.mobileControls.classList.toggle('visible', show);
   }
 
@@ -827,6 +902,19 @@ export class UIController {
     if (this.finishScreen) {
       this.finishScreen.classList.toggle('visible', mode === 'FINISHED');
     }
+    if (this.tutorialHud) {
+      const inTut = mode === 'TUTORIAL';
+      this.tutorialHud.classList.toggle('visible', inTut);
+      this.tutorialHud.setAttribute('aria-hidden', inTut ? 'false' : 'true');
+      if (!inTut) {
+        this._tutorialComplete = false;
+        this.tutCompleteCard?.classList.remove('visible');
+        this.tutStepPill?.classList.remove('hidden', 'check');
+        [this.btnTuck, this.btnSlide, this.btnJump].forEach((btn) => {
+          btn?.classList.remove('tut-highlight');
+        });
+      }
+    }
     this.syncMobileControlsVisibility();
     if (mode !== 'PLAYING') {
       clearTimeout(this._runHintTimer);
@@ -869,11 +957,8 @@ export class UIController {
     this.setAllUnlock(this._allUnlockOn);
     this.setGameMode(this._gameMode);
     this.setPresetName(this._activeBiomeName);
-    if (this._tutorialOpen && this.tutStartBtn) {
-      this.tutStartBtn.textContent = t(
-        this.lang,
-        this._tutorialSource === 'PAUSED' ? 'tut.tapResume' : 'tut.tapStart'
-      );
+    if (this._lastActiveMode === 'TUTORIAL' && this._lastTutorialArgs) {
+      this.updateTutorialHUD(this._lastTutorialArgs);
     }
     this._lastGoalLabel = '';
     this._lastPbStr = '';

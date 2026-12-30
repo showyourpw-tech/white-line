@@ -333,6 +333,7 @@ export class TerrainSystem {
     this.mapId = 'SUNRISE_RIDGE';
     this.stageMeta = STAGE_BY_ID.SUNRISE_RIDGE;
     this.endlessMode = false;
+    this.tutorialMode = false;
     this._hideFinishArch = false;
     this.preset = ENV_PRESETS[0];
     this.terrainMat = createTerrainMaterial();
@@ -368,7 +369,7 @@ export class TerrainSystem {
     this.mapId = nextMap;
     this.stageMeta = STAGE_BY_ID[nextMap];
     if (this.glacierGroup) {
-      this.glacierGroup.visible = nextMap === 'GLACIER_RIVER';
+      this.glacierGroup.visible = !this.tutorialMode && nextMap === 'GLACIER_RIVER';
     }
     this.reset();
   }
@@ -377,8 +378,17 @@ export class TerrainSystem {
     this.endlessMode = Boolean(enabled);
     this._hideFinishArch = Boolean(enabled && hideFinishArch);
     if (this.finishGroup) {
-      this.finishGroup.visible = !this._hideFinishArch;
+      this.finishGroup.visible = !this._hideFinishArch && !this.tutorialMode;
     }
+  }
+
+  setTutorialMode(enabled) {
+    this.tutorialMode = Boolean(enabled);
+    if (this.tutorialMode) {
+      if (this.finishGroup) this.finishGroup.visible = false;
+      if (this.glacierGroup) this.glacierGroup.visible = false;
+    }
+    this.reset();
   }
 
   getGateInterval() {
@@ -457,6 +467,7 @@ export class TerrainSystem {
    * Smooth meandering valley / canyon centerline (downhill is -Z).
    */
   getCourseCenter(z) {
+    if (this.tutorialMode) return 0;
     const d = Math.max(0, -z);
     const ramp = smoothstep(0, 140, d);
     if (this.mapId === 'GLACIER_RIVER') {
@@ -488,6 +499,7 @@ export class TerrainSystem {
    * Continuous surface ice mask [0..1]: 1 = solid glacial ice, 0 = snow.
    */
   getSurfaceMask(x, z) {
+    if (this.tutorialMode) return 0;
     const d = Math.max(0, -z);
     if (this.mapId === 'GLACIER_RIVER') {
       // Keep the basecamp finish plaza snowy/frosted near 2000m
@@ -531,6 +543,7 @@ export class TerrainSystem {
    * Natural convex moguls / rollers (0.55 - 1.15m) that pop fast skiers/skaters airborne.
    */
   getMogulBump(x, z) {
+    if (this.tutorialMode) return 0;
     const d = -z;
     if (d < 75) return 0;
     // Keep 2000m finish flat for the basecamp arch
@@ -575,6 +588,7 @@ export class TerrainSystem {
    * Playable corridor half-width (canyon width on GLACIER_RIVER; biome-scaled on ALPINE_PEAK).
    */
   getCorridorHalfWidth(z) {
+    if (this.tutorialMode) return 34.0;
     const d = Math.max(0, -z);
     if (this.mapId === 'GLACIER_RIVER') {
       return this.getRiverHalfWidth(z) + 9.2;
@@ -592,6 +606,7 @@ export class TerrainSystem {
    * Natural jump kicker spaced by biome/map settings inside the playable corridor.
    */
   getKickerBoost(x, z) {
+    if (this.tutorialMode) return 0;
     const d = -z;
     if (d < 85) return 0;
     // Clear around 2000m finish arch
@@ -627,6 +642,7 @@ export class TerrainSystem {
   }
 
   isJumpZone(z) {
+    if (this.tutorialMode) return false;
     const d = -z;
     if (d < 85 || (d > 1935 && d < 2065)) return false;
     const biome = this.mapId === 'GLACIER_RIVER'
@@ -643,6 +659,14 @@ export class TerrainSystem {
    */
   getHeight(x, z) {
     const d = Math.max(0, -z);
+    if (this.tutorialMode) {
+      const rawDist = Math.abs(x);
+      return (
+        -d * 0.235 +
+        smoothstep(26.0, 74.0, rawDist) * 26.0 +
+        (fbm2D(x * 0.018, z * 0.018, 3) - 0.5) * (0.45 + smoothstep(24.0, 62.0, rawDist) * 5.5)
+      );
+    }
     const center = this.getCourseCenter(z);
     const rawDist = Math.abs(x - center);
     const startGentle = smoothstep(0, 60, d);
@@ -1446,7 +1470,7 @@ export class TerrainSystem {
 
   _updateFinishBasecamp(elapsedTime) {
     if (!this.finishGroup) return;
-    if (this._hideFinishArch) {
+    if (this._hideFinishArch || this.tutorialMode) {
       this.finishGroup.visible = false;
       return;
     }
@@ -1514,6 +1538,40 @@ export class TerrainSystem {
     chunk.trees.length = 0;
     chunk.boulders.length = 0;
     chunk.obstacles.length = 0;
+
+    if (this.tutorialMode) {
+      const treeAttempts = 160;
+      for (let i = 0; i < treeAttempts; i++) {
+        const s = chunkIdx * 10000 + i * 31;
+        const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
+        const side = hash1(s + 4) < 0.5 ? -1 : 1;
+        const flankDist = 36.0 + hash1(s + 5) * 52.0;
+        const rx = side * flankDist;
+        const ry = this.getHeight(rx, rz);
+        const scale = 0.92 + hash1(s + 6) * 0.52;
+        const pr = 0.65 * scale;
+        const minBaseY = Math.min(
+          ry,
+          this.getHeight(rx + pr, rz),
+          this.getHeight(rx - pr, rz),
+          this.getHeight(rx, rz + pr),
+          this.getHeight(rx, rz - pr)
+        );
+        const treeY = minBaseY - 0.55 * scale;
+        chunk.trees.push({
+          id: chunkIdx * 10000 + i,
+          x: rx,
+          y: treeY,
+          z: rz,
+          scale,
+          rotY: hash1(s + 7) * Math.PI * 2,
+          leanX: (hash1(s + 8) - 0.5) * 0.05,
+          leanZ: (hash1(s + 9) - 0.5) * 0.05,
+          radius: 0.70 * scale
+        });
+      }
+      return;
+    }
 
     const midD = Math.max(0, -midZ);
     const isGlacier = this.mapId === 'GLACIER_RIVER';
@@ -1681,6 +1739,12 @@ export class TerrainSystem {
   }
 
   _updateCheckpointGates(skierZ) {
+    if (this.tutorialMode) {
+      for (const slot of this.gatePool) {
+        slot.group.visible = false;
+      }
+      return;
+    }
     const firstGateIdx = Math.max(1, Math.floor((-skierZ - 25) / this.getGateInterval()) + 1);
     for (let i = 0; i < this.gatePool.length; i++) {
       const slot = this.gatePool[i];
