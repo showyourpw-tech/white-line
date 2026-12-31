@@ -91,6 +91,43 @@ function init() {
   let viewW = Math.max(1, window.innerWidth);
   let viewH = Math.max(1, window.innerHeight);
 
+  // Lightweight Rearview PiP camera + compact offscreen RT (zero extra WebGLRenderer)
+  const rearCamera = new THREE.PerspectiveCamera(42, 2.6, 0.3, 160);
+  const initRtW = lowSpec ? 136 : 200;
+  const initRtH = lowSpec ? 52 : 76;
+  const rearRT = new THREE.WebGLRenderTarget(initRtW, initRtH, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType,
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
+    generateMipmaps: false
+  });
+  const rearBlitScene = new THREE.Scene();
+  const rearBlitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const rearBlitMat = new THREE.MeshBasicMaterial({
+    map: rearRT.texture,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: true
+  });
+  const rearBlitMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), rearBlitMat);
+  rearBlitScene.add(rearBlitMesh);
+
+  const rearFocusVec = new THREE.Vector3();
+  const REARVIEW_SHOW_DIST = 40.0;
+  const REARVIEW_HIDE_DIST = 43.0;
+  let rearActive = false;
+  let rearFrameTick = 0;
+  let rearNeedsRefresh = true;
+  let rearHasFrame = false;
+  let rearRenderCount = 0;
+  let rearRtW = initRtW;
+  let rearRtH = initRtH;
+
   // Sky Dome (Early-Z depth-tested skybox following camera position)
   const skyDome = createSkyDome(lowSpec);
   scene.add(skyDome);
@@ -180,7 +217,7 @@ function init() {
       ui.setStageHud(STAGE_BY_ID[selectedStageId], rec, isEndless);
       ui.setPresetName(currentPreset.name);
       if (appMode === 'PLAYING') {
-        ui.updateHUD(physics, camCtrl.modeLabel, bear);
+        ui.updateHUD(physics, camCtrl.modeLabel, bear, rearActive);
       }
     },
     onSelectGameMode: (mode) => {
@@ -245,10 +282,11 @@ function init() {
       ghost.mode = 'ENDLESS';
       physics.continueEndless();
       ui.setStageHud(STAGE_BY_ID[selectedStageId], tour.getEndlessRecord(selectedStageId), true);
+      resetRearviewState();
       appMode = 'PLAYING';
       ui.setAppMode('PLAYING');
       ui.showCallout(t(currentLang, 'callout.endlessMode'));
-      ui.updateHUD(physics, camCtrl.modeLabel, bear);
+      ui.updateHUD(physics, camCtrl.modeLabel, bear, bear.enabled && bear.gap <= REARVIEW_SHOW_DIST);
     },
     onSelectStage: (stageId) => {
       if (!tour.isStageSelectable(stageId)) {
@@ -279,20 +317,26 @@ function init() {
     onTogglePause: () => {
       if (appMode === 'PLAYING') {
         appMode = 'PAUSED';
+        resetRearviewState();
         ui.setAppMode('PAUSED');
       } else if (appMode === 'PAUSED') {
         appMode = 'PLAYING';
+        rearNeedsRefresh = true;
+        ui.invalidateRearviewRect();
         ui.setAppMode('PLAYING');
       }
     },
     onResume: () => {
       if (appMode === 'PAUSED') {
         appMode = 'PLAYING';
+        rearNeedsRefresh = true;
+        ui.invalidateRearviewRect();
         ui.setAppMode('PLAYING');
       }
     },
     onToggleBearChase: () => {
       const next = bear.setEnabled(!bear.enabled);
+      resetRearviewState();
       ui.setBearChaseEnabled(next);
       ui.showCallout(t(currentLang, next ? 'callout.bearOn' : 'callout.bearOff'));
     },
@@ -322,6 +366,15 @@ function init() {
     camera.aspect = viewW / viewH;
     camera.updateProjectionMatrix();
     ui.resizeSpeedLines(viewW, viewH);
+    ui.invalidateRearviewRect();
+    const targetRtW = (mobileVp || lowSpec || lowSpecFallback) ? 136 : 200;
+    const targetRtH = (mobileVp || lowSpec || lowSpecFallback) ? 52 : 76;
+    if (targetRtW !== rearRtW || targetRtH !== rearRtH) {
+      rearRT.setSize(targetRtW, targetRtH);
+      rearRtW = targetRtW;
+      rearRtH = targetRtH;
+      rearNeedsRefresh = true;
+    }
     ui.syncMobileControlsVisibility();
   }
   syncViewport();
@@ -585,7 +638,16 @@ function init() {
   ui.setAppMode('TITLE');
   camCtrl.setTitleMode(true);
 
+  function resetRearviewState() {
+    rearActive = false;
+    rearFrameTick = 0;
+    rearNeedsRefresh = true;
+    rearHasFrame = false;
+    ui.invalidateRearviewRect();
+  }
+
   function startTutorial(source = 'TITLE') {
+    resetRearviewState();
     tut.source = source === 'PLAY' ? 'PLAY' : 'TITLE';
     tut.step = 0;
     tut.leftTime = 0;
@@ -630,6 +692,7 @@ function init() {
   }
 
   function startStageRun(stageId = selectedStageId, forcedMode = null) {
+    resetRearviewState();
     tut.complete = false;
     tut.checkTimer = 0;
     tut.checkText = null;
@@ -665,10 +728,11 @@ function init() {
     ui.setAppMode('PLAYING');
     ui.showStageIntro(meta, isEndless);
     ui.showRunHint();
-    ui.updateHUD(physics, camCtrl.modeLabel, bear);
+    ui.updateHUD(physics, camCtrl.modeLabel, bear, bear.enabled);
   }
 
   function returnToTitle() {
+    resetRearviewState();
     tut.complete = false;
     tut.checkTimer = 0;
     tut.checkText = null;
@@ -796,6 +860,8 @@ function init() {
         score: physics.score,
         airTime: Number(physics.airTime.toFixed(2)),
         peakAirHeight: Number(physics.peakAirHeight.toFixed(2)),
+        rearViewActive: rearActive,
+        rearViewUpdates: rearRenderCount,
         grounded: physics.grounded,
         crashed: physics.crashed,
         timeScale: physics.timeScale,
@@ -1004,25 +1070,116 @@ function init() {
       skier.update(physics, scaledDt);
       ghost.update(physics, scaledDt, false);
       bear.update(physics, effects, scaledDt, appMode === 'FINISHED', currentPreset);
-      camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger);
+      camCtrl.update(physics, rawDt, appMode === 'FINISHED' ? 0 : bear.danger, bear);
       effects.update(physics, camera, scaledDt, false);
       updateShadowLight(physics.x, physics.y, physics.z - 12);
       audio.update(physics, appMode === 'FINISHED', appMode === 'FINISHED' ? 0 : bear.danger);
       if (appMode === 'PLAYING') {
-        ui.updateHUD(physics, camCtrl.modeLabel, bear);
+        const bearCanShow =
+          bear.enabled &&
+          bear.group.visible &&
+          !physics.crashed &&
+          !physics.finished &&
+          camCtrl.mode !== 'DRONE';
+        if (!bearCanShow) {
+          rearActive = false;
+          rearHasFrame = false;
+        } else if (!rearActive && bear.gap <= REARVIEW_SHOW_DIST) {
+          rearActive = true;
+          rearNeedsRefresh = true;
+        } else if (rearActive && bear.gap > REARVIEW_HIDE_DIST) {
+          rearActive = false;
+          rearHasFrame = false;
+        }
+        ui.updateHUD(physics, camCtrl.modeLabel, bear, rearActive);
+      } else {
+        rearActive = false;
+        rearHasFrame = false;
       }
     }
 
-    // Dither-fade obstructing pine canopies gently in CHASE mode
-    if (appMode === 'PLAYING' && camCtrl.mode === 'CHASE') {
+    // Dither-fade obstructing pine canopies gently in CHASE / DRONE mode (uniform-only)
+    if (appMode === 'PLAYING' && camCtrl.mode === 'DRONE') {
+      mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
+      terrain.updatePineSightline(camera.position, mainFocusVec, 0.85);
+    } else if (appMode === 'PLAYING' && camCtrl.mode === 'CHASE') {
       mainFocusVec.set(physics.x, physics.y + 1.0, physics.z);
       terrain.updatePineSightline(camera.position, mainFocusVec, 0.35);
     } else {
       terrain.updatePineSightline(null, null, 0.0);
     }
 
+    // 1. Primary full-viewport pass (explicit viewport/scissor reset guards against stale state)
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, viewW, viewH);
+    renderer.autoClear = true;
     skyDome.position.copy(camera.position);
     renderer.render(scene, camera);
+
+    // 2. Throttled Bear Rearview PiP pass (zero extra WebGLRenderer, no double shadow-map updates)
+    if (rearActive && appMode === 'PLAYING' && bear.enabled && !physics.crashed && !physics.finished) {
+      const rect = ui.getRearviewRect(viewW, viewH);
+      if (rect) {
+        const rearInterval = (isMobile || lowSpec || lowSpecFallback) ? 3 : 2;
+        rearFrameTick++;
+        const shouldRender3D = rearNeedsRefresh || !rearHasFrame || (rearFrameTick % rearInterval === 0);
+
+        if (shouldRender3D) {
+          camCtrl.updateRearCamera(rearCamera, physics, bear, rect.aspect);
+          rearFocusVec.set(bear.x, bear.y + 1.2, bear.z);
+          terrain.updatePineSightline(rearCamera.position, rearFocusVec, 1.0);
+
+          const prevSkierVis = skier.group.visible;
+          const prevFpvVis = skier.fpvRig.visible;
+          const prevPowderVis = effects.powderPoints.visible;
+          const prevDriftVis = effects.driftPoints.visible;
+          const prevDistantVis = terrain.distantMountains.visible;
+          const prevGhostVis = ghost.group.visible;
+          const prevShadowAuto = renderer.shadowMap.autoUpdate;
+
+          skier.group.visible = false;
+          skier.fpvRig.visible = false;
+          effects.powderPoints.visible = false;
+          effects.driftPoints.visible = false;
+          terrain.distantMountains.visible = false;
+          ghost.group.visible = false;
+          skyDome.position.copy(rearCamera.position);
+
+          renderer.shadowMap.autoUpdate = false;
+          renderer.shadowMap.needsUpdate = false;
+          renderer.setRenderTarget(rearRT);
+          renderer.setScissorTest(false);
+          renderer.autoClear = true;
+          renderer.render(scene, rearCamera);
+          renderer.setRenderTarget(null);
+
+          renderer.shadowMap.autoUpdate = prevShadowAuto;
+          renderer.shadowMap.needsUpdate = false;
+          skier.group.visible = prevSkierVis;
+          skier.fpvRig.visible = prevFpvVis;
+          effects.powderPoints.visible = prevPowderVis;
+          effects.driftPoints.visible = prevDriftVis;
+          terrain.distantMountains.visible = prevDistantVis;
+          ghost.group.visible = prevGhostVis;
+          rearNeedsRefresh = false;
+          rearHasFrame = true;
+          rearRenderCount++;
+        }
+
+        if (rearHasFrame) {
+          renderer.autoClear = false;
+          renderer.setScissorTest(true);
+          renderer.setScissor(rect.rx, rect.ry, rect.rw, rect.rh);
+          renderer.setViewport(rect.rx, rect.ry, rect.rw, rect.rh);
+          renderer.render(rearBlitScene, rearBlitCamera);
+
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, viewW, viewH);
+          renderer.autoClear = true;
+        }
+      }
+    }
   }
 
   requestAnimationFrame(animate);

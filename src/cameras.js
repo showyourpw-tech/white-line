@@ -4,7 +4,7 @@ function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
-const CAMERA_MODES = ['CHASE', 'FPV'];
+const CAMERA_MODES = ['CHASE', 'DRONE', 'FPV'];
 const SIGHTLINE_SAMPLES = [0.25, 0.5, 0.75];
 
 export class CameraController {
@@ -20,6 +20,10 @@ export class CameraController {
     this._lookAt = new THREE.Vector3(0, -10, -45);
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
+    this._relPos = new THREE.Vector3(0, 2.35, 4.0);
+    this._desiredRelPos = new THREE.Vector3();
+    this._droneSideSign = 1;
+    this._transitionTimer = 0;
     this._up = new THREE.Vector3(0, 1, 0);
     this._fwd = new THREE.Vector3(0, 0, -1);
     this._aheadN = new THREE.Vector3();
@@ -62,15 +66,23 @@ export class CameraController {
   }
 
   cycleMode() {
+    const prev = this.mode;
     const idx = CAMERA_MODES.indexOf(this.mode);
     this.mode = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
+    if ((prev === 'CHASE' && this.mode === 'DRONE') || (prev === 'DRONE' && this.mode === 'CHASE')) {
+      this._transitionTimer = 0.65;
+    }
     this.skier.setViewMode(this.isTitle ? 'TITLE' : this.mode);
     return this.mode;
   }
 
   setMode(mode) {
     if (!CAMERA_MODES.includes(mode)) return;
+    const prev = this.mode;
     this.mode = mode;
+    if ((prev === 'CHASE' && this.mode === 'DRONE') || (prev === 'DRONE' && this.mode === 'CHASE')) {
+      this._transitionTimer = 0.65;
+    }
     this.skier.setViewMode(this.isTitle ? 'TITLE' : this.mode);
   }
 
@@ -110,6 +122,8 @@ export class CameraController {
 
     this._enforceGroundClearance(1.25);
     this._enforceSightline(state.x, state.y, state.z);
+    this._relPos.set(this._pos.x - state.x, this._pos.y - state.y, this._pos.z - state.z);
+    this._transitionTimer = 0;
     this._roll = 0;
     this._bounceY = 0;
     this._bounceVel = 0;
@@ -119,11 +133,14 @@ export class CameraController {
     this.camera.lookAt(this._lookAt);
   }
 
-  update(state, dt, bearDanger = 0) {
+  update(state, dt, bearDanger = 0, bearState = null) {
     this._lastPhysState = state;
     this._bearDanger = bearDanger;
     this._titleTime += dt;
     this._shakePhase += dt;
+    if (this._transitionTimer > 0) {
+      this._transitionTimer = Math.max(0, this._transitionTimer - dt);
+    }
 
     // Decay near-miss FOV punch & landing micro-shake
     this._fovPunch = damp(this._fovPunch, 0, 5.2, dt);
@@ -143,6 +160,8 @@ export class CameraController {
 
     if (this.mode === 'FPV') {
       this._updateFPV(state, dt);
+    } else if (this.mode === 'DRONE') {
+      this._updateDrone(state, dt, bearState);
     } else {
       this._updateChase(state, dt);
     }
@@ -298,7 +317,13 @@ export class CameraController {
       Math.max(state.y + this._offUp, camGroundY + 1.25) +
       (state.crashed ? 0 : this._bounceY * 0.35);
 
-    this._pos.set(camX, camY, camZ);
+    if (this._transitionTimer > 0) {
+      this._desiredRelPos.set(camX - state.x, camY - state.y, camZ - state.z);
+      this._relPos.lerp(this._desiredRelPos, 1 - Math.exp(-8.5 * dt));
+      this._pos.set(state.x + this._relPos.x, state.y + this._relPos.y, state.z + this._relPos.z);
+    } else {
+      this._pos.set(camX, camY, camZ);
+    }
 
     // Multi-frequency high-speed ground rumble when grounded above 45 km/h
     if (!state.crashed && state.grounded && state.speedKmh > 45) {
@@ -309,6 +334,7 @@ export class CameraController {
 
     this._enforceGroundClearance(1.25);
     this._enforceSightline(state.x, state.y, state.z);
+    this._relPos.set(this._pos.x - state.x, this._pos.y - state.y, this._pos.z - state.z);
 
     if (state.crashed) {
       this._desiredLook.set(state.x, state.y + 0.65, state.z);
@@ -330,6 +356,88 @@ export class CameraController {
 
     const targetRoll = state.crashed ? 0 : -state.edgeAngle * 0.14;
     this._roll = damp(this._roll, targetRoll, 7.5, dt);
+
+    this.camera.position.copy(this._pos);
+    this.camera.fov = this._fov;
+    this.camera.updateProjectionMatrix();
+    this._applyLookWithRoll(this._lookAt, this._roll);
+  }
+
+  /**
+   * Lightweight High-Altitude Quarter-View Drone Cam (zero extra render pass, pure offset lerp):
+   * - Frames both skier and chasing bear cleanly from above and diagonally to the side
+   * - Uses skier-relative offset lerping so high-speed descents never lag behind
+   */
+  _updateDrone(state, dt, bearState = null) {
+    this.skier.setViewMode('DRONE');
+    const hasBear = Boolean(
+      bearState && bearState.enabled && bearState.group?.visible && !bearState.caught && !state.crashed
+    );
+
+    const dxC = state.x - this.terrain.getCourseCenter(state.z);
+    if (dxC > 5.0) this._droneSideSign = -1;
+    else if (dxC < -5.0) this._droneSideSign = 1;
+
+    let desiredX;
+    let desiredY;
+    let desiredZ;
+    let lookX;
+    let lookY;
+    let lookZ;
+    let gap = 0;
+
+    if (hasBear) {
+      gap = Math.max(4, Math.min(42, bearState.gap ?? Math.hypot(bearState.x - state.x, bearState.z - state.z)));
+      lookX = state.x * 0.64 + bearState.x * 0.36;
+      lookY = (state.y + 0.9) * 0.64 + (bearState.y + 1.1) * 0.36;
+      lookZ = state.z * 0.64 + bearState.z * 0.36;
+
+      const dx = state.x - bearState.x;
+      const dz = state.z - bearState.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const axX = dx / len;
+      const axZ = dz / len;
+      const perpX = -axZ;
+      const perpZ = axX;
+
+      const behindBear = 5.5 + Math.min(6.0, gap * 0.18);
+      const sideOff = this._droneSideSign * (7.5 + Math.min(4.8, gap * 0.14));
+      const upOff = 11.5 + Math.min(7.0, gap * 0.22);
+
+      desiredX = bearState.x - axX * behindBear + perpX * sideOff;
+      desiredZ = bearState.z - axZ * behindBear + perpZ * sideOff;
+      desiredY = Math.max(state.y, bearState.y) + upOff;
+    } else {
+      const fwdX = -Math.sin(state.heading);
+      const fwdZ = -Math.cos(state.heading);
+      const rightX = Math.cos(state.heading);
+      const rightZ = -Math.sin(state.heading);
+      desiredX = state.x - fwdX * 11.0 + rightX * (this._droneSideSign * 7.5);
+      desiredZ = state.z - fwdZ * 11.0 + rightZ * (this._droneSideSign * 7.5);
+      desiredY = state.y + 12.2;
+      lookX = state.x + fwdX * 7.0;
+      lookY = state.y + 0.6;
+      lookZ = state.z + fwdZ * 7.0;
+    }
+
+    this._desiredRelPos.set(desiredX - state.x, desiredY - state.y, desiredZ - state.z);
+    this._relPos.lerp(this._desiredRelPos, 1 - Math.exp(-5.5 * dt));
+    this._pos.set(state.x + this._relPos.x, state.y + this._relPos.y, state.z + this._relPos.z);
+
+    this._enforceGroundClearance(2.4);
+    this._enforceSightline(state.x, state.y, state.z);
+
+    this._desiredLook.set(lookX, lookY, lookZ);
+    this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-10 * dt));
+
+    const speedRatio = Math.min(state.speedKmh / 145, 1.0);
+    const boostFov = (state.boostIntensity || 0) * 10.0;
+    const gapFov = hasBear ? Math.min(6, Math.max(0, (gap - 16) * 0.25)) : 0;
+    const targetFov = Math.min(78, 62 + speedRatio * 8 + gapFov + this._fovPunch + boostFov);
+    this._fov = damp(this._fov, targetFov, 5.5, dt);
+
+    const targetRoll = state.crashed ? 0 : -state.edgeAngle * 0.08;
+    this._roll = damp(this._roll, targetRoll, 6.0, dt);
 
     this.camera.position.copy(this._pos);
     this.camera.fov = this._fov;
@@ -377,5 +485,79 @@ export class CameraController {
     this._up.set(0, 1, 0).applyAxisAngle(this._fwd, roll);
     this.camera.up.copy(this._up);
     this.camera.lookAt(target);
+  }
+
+  /**
+   * Rearview PiP Mirror Camera (rendered via existing renderer into offscreen RT + scissor blit).
+   * Tracks the pursuing grizzly cleanly with anti-occlusion crest/tree lift & telephoto zoom.
+   */
+  updateRearCamera(rearCamera, state, bearState, aspect = 2.6) {
+    const fwdX = -Math.sin(state.heading);
+    const fwdZ = -Math.cos(state.heading);
+
+    const camX = state.x - fwdX * 1.15;
+    const camZ = state.z - fwdZ * 1.15;
+    const safeGround = this.terrain.getSafeClearanceHeight(camX, camZ, 0.75);
+    let camY = Math.max(state.y + 2.25, safeGround + 1.35);
+
+    let targetX = state.x - fwdX * 24;
+    let targetZ = state.z - fwdZ * 24;
+    let targetY = this.terrain.getHeight(targetX, targetZ) + 1.4;
+    let gap = 24;
+
+    if (bearState && bearState.enabled) {
+      targetX = bearState.x;
+      targetY = bearState.y + 1.18;
+      targetZ = bearState.z;
+      gap = bearState.gap ?? Math.hypot(targetX - state.x, targetZ - state.z);
+
+      // 3-point anti-occlusion check using module-level SIGHTLINE_SAMPLES
+      let maxLift = 0;
+      for (let i = 0; i < SIGHTLINE_SAMPLES.length; i++) {
+        const t = SIGHTLINE_SAMPLES[i];
+        const mx = camX + (targetX - camX) * t;
+        const mz = camZ + (targetZ - camZ) * t;
+        const rayY = camY * (1 - t) + targetY * t;
+        const groundY = this.terrain.getHeight(mx, mz) + 0.55;
+        if (groundY > rayY) {
+          const needed = (groundY - rayY) / (1 - t);
+          if (needed > maxLift) maxLift = needed;
+        }
+      }
+      camY += maxLift;
+
+      // Subtle lift if a corridor tree canopy grazes the sightline toward the bear
+      const segX = targetX - camX;
+      const segZ = targetZ - camZ;
+      const segLenSq = segX * segX + segZ * segZ;
+      if (segLenSq > 1.0) {
+        const obsList = this.terrain.getObstaclesNear((camZ + targetZ) * 0.5, Math.sqrt(segLenSq) * 0.55 + 8);
+        for (let i = 0; i < obsList.length; i++) {
+          const obs = obsList[i];
+          if (obs.type !== 'tree') continue;
+          const t = ((obs.x - camX) * segX + (obs.z - camZ) * segZ) / segLenSq;
+          if (t > 0.08 && t < 0.92) {
+            const px = camX + segX * t;
+            const pz = camZ + segZ * t;
+            const dPerp = Math.hypot(obs.x - px, obs.z - pz);
+            if (dPerp < obs.radius + 1.8) {
+              camY = Math.max(camY, state.y + 3.2);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // Dynamic telephoto mirror FOV: 36° at >=28m, opening smoothly to 48° at <=10m
+    const tZoom = Math.max(0, Math.min(1, (28 - gap) / 18));
+    const rearFov = 36 + tZoom * 12;
+
+    rearCamera.position.set(camX, camY, camZ);
+    rearCamera.aspect = Math.max(1.2, aspect);
+    rearCamera.fov = rearFov;
+    rearCamera.up.set(0, 1, 0);
+    rearCamera.updateProjectionMatrix();
+    rearCamera.lookAt(targetX, targetY, targetZ);
   }
 }

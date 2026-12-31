@@ -60,6 +60,7 @@ export class UIController {
 
     this.hudBearWrap = document.getElementById('hud-bear-wrap');
     this.hudBear = document.getElementById('hud-bear');
+    this.rearviewFrame = document.getElementById('rearview-frame');
     this.bearDangerOverlay = document.getElementById('bear-danger-overlay');
 
     this.speedCanvas = document.getElementById('speedlines-canvas');
@@ -180,6 +181,10 @@ export class UIController {
     this._lastComboPct = '';
     this._lastBearShown = false;
     this._lastBearDanger = false;
+    this._lastRearShown = false;
+    this._lastRearDanger = false;
+    this._rearRectDirty = true;
+    this._rearRect = { rx: 0, ry: 0, rw: 0, rh: 0, aspect: 2.6, valid: false };
     this._lastDangerStr = '';
     this._lastGoggleActive = false;
     this._speedLinesCleared = true;
@@ -735,6 +740,38 @@ export class UIController {
     if (this.speedCtx) {
       this.speedCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    this.invalidateRearviewRect();
+  }
+
+  invalidateRearviewRect() {
+    this._rearRectDirty = true;
+    this._rearRect.valid = false;
+  }
+
+  getRearviewRect(viewW, viewH) {
+    if (!this.rearviewFrame || !this._lastRearShown) return null;
+    if (!this._rearRectDirty && this._rearRect.valid) return this._rearRect;
+
+    const r = this.rearviewFrame.getBoundingClientRect();
+    const inset = 2;
+    const rx = Math.max(0, Math.round(r.left + inset));
+    const rw = Math.max(0, Math.round(r.width - inset * 2));
+    const rh = Math.max(0, Math.round(r.height - inset * 2));
+    const ry = Math.max(0, Math.round(viewH - r.bottom + inset));
+    if (rw < 10 || rh < 10) {
+      this._rearRect.valid = false;
+      this._rearRectDirty = false;
+      return null;
+    }
+
+    this._rearRect.rx = rx;
+    this._rearRect.ry = ry;
+    this._rearRect.rw = rw;
+    this._rearRect.rh = rh;
+    this._rearRect.aspect = rw / rh;
+    this._rearRect.valid = true;
+    this._rearRectDirty = false;
+    return this._rearRect;
   }
 
   showTrickBanner(text, variant = 'air', durationMs = 1100) {
@@ -969,6 +1006,7 @@ export class UIController {
       }
     }
     this.syncMobileControlsVisibility();
+    this.invalidateRearviewRect();
     if (mode !== 'PLAYING') {
       clearTimeout(this._runHintTimer);
       this._runHintDismissArmed = false;
@@ -976,9 +1014,12 @@ export class UIController {
       this._speedLinesCleared = true;
       this._lastBearShown = false;
       this._lastBearDanger = false;
+      this._lastRearShown = false;
+      this._lastRearDanger = false;
       this._lastDangerStr = '0';
       this._lastComboActive = false;
       this._lastBoostActive = false;
+      if (this.rearviewFrame) this.rearviewFrame.classList.remove('visible', 'danger');
       if (this.runHint) this.runHint.classList.remove('visible');
       if (this.stageIntroBanner) this.stageIntroBanner.classList.remove('show');
       this.goggleOverlay.classList.remove('active');
@@ -1299,7 +1340,7 @@ export class UIController {
     ctx.restore();
   }
 
-  updateHUD(state, cameraMode, bearState = null) {
+  updateHUD(state, cameraMode, bearState = null, showRearview = false) {
     const isPlaying = this._lastActiveMode === 'PLAYING';
     const goggleOn = isPlaying && cameraMode === 'FPV';
     if (goggleOn !== this._lastGoggleActive) {
@@ -1398,7 +1439,7 @@ export class UIController {
       : 0;
     this._renderSpeedLines(speedLineAmt);
 
-    // Bear distance capsule & pulsing crimson danger vignette (< 15m)
+    // Bear distance capsule, rearview mirror bezel & pulsing crimson danger vignette (< 15m)
     if (this.hudBearWrap && bearState) {
       const showBear = isPlaying && bearState.enabled;
       if (showBear !== this._lastBearShown) {
@@ -1406,6 +1447,17 @@ export class UIController {
         this.hudBearWrap.classList.toggle('enabled', showBear);
       }
       const dangerOn = showBear && bearState.gap <= 15.0;
+      const rearOn = showBear && Boolean(showRearview);
+      if (this.rearviewFrame && rearOn !== this._lastRearShown) {
+        this._lastRearShown = rearOn;
+        this.rearviewFrame.classList.toggle('visible', rearOn);
+        this.invalidateRearviewRect();
+      }
+      const rearDanger = rearOn && dangerOn;
+      if (this.rearviewFrame && rearDanger !== this._lastRearDanger) {
+        this._lastRearDanger = rearDanger;
+        this.rearviewFrame.classList.toggle('danger', rearDanger);
+      }
       if (showBear) {
         const bDist = Math.max(0, Math.round(bearState.gap));
         if (bDist !== this._lastBearDist) {

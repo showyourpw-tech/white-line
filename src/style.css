@@ -583,6 +583,38 @@ body {
   pointer-events: none;
 }
 
+.rearview-frame {
+  display: none;
+  position: relative;
+  width: clamp(148px, 17vw, 196px);
+  height: clamp(56px, 6.6vw, 74px);
+  border-radius: 11px;
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  background: transparent;
+  box-shadow: inset 0 0 0 2px rgba(10, 16, 28, 0.85);
+  pointer-events: none;
+}
+
+.rearview-frame.visible {
+  display: block;
+}
+
+.rearview-frame.danger {
+  border-color: rgba(255, 76, 68, 0.94);
+  box-shadow: inset 0 0 0 2px rgba(72, 12, 16, 0.92);
+}
+
+.rearview-tag {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  font-size: 0.45rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
 .hud-top-center {
   position: relative;
   display: none;
@@ -1318,6 +1350,18 @@ body {
     gap: 4px;
   }
 
+  .rearview-frame {
+    width: 110px;
+    height: 42px;
+    border-radius: 8px;
+  }
+
+  .rearview-tag {
+    font-size: 0.42rem;
+    top: 3px;
+    left: 6px;
+  }
+
   .hud-top-center {
     padding: 0.2rem 0.66rem;
     gap: 0.28rem;
@@ -1333,11 +1377,11 @@ body {
   }
 
   .hud-trick {
-    top: 24%;
+    top: 28%;
   }
 
   .hud-center-callout {
-    top: 30%;
+    top: 34%;
   }
 
   /* Low single-row bottom HUD bar cleanly below mobile thumb buttons */
