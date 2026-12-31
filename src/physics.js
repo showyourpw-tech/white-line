@@ -94,7 +94,7 @@ export class SkiPhysics {
     this.tutorialMode = Boolean(options?.tutorialMode);
     this._lastEndlessMilestone = 0;
     const initialBiome = this.terrain.getBiomeAtDistance ? this.terrain.getBiomeAtDistance(0)?.biome : null;
-    this.biomeName = initialBiome?.name || (this.mapId === 'GLACIER_RIVER' ? 'GLACIER RIVER' : 'SUNRISE RIDGE');
+    this.biomeName = initialBiome?.name || (this.mapId === 'GLACIER_RIVER' ? 'VOLCANO RIDGE' : 'SUNRISE RIDGE');
     this.finished = false;
 
     this.grounded = true;
@@ -236,10 +236,9 @@ export class SkiPhysics {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     }
 
-    const isGlacier = this.mapId === 'GLACIER_RIVER';
     const isIce = this.surface === 'ice';
 
-    // Edge carving feel (slightly smoother wide carving arcs on ice)
+    // Edge carving feel (slightly smoother wide carving arcs on ice patches)
     const targetEdge = steerInput;
     const edgeRate = this.grounded
       ? (isIce ? (steerInput !== 0 ? 8.2 : 6.8) : (steerInput !== 0 ? 9.5 : 8.5))
@@ -271,10 +270,10 @@ export class SkiPhysics {
     const rightX = Math.cos(this.heading);
     const rightZ = -Math.sin(this.heading);
 
-    // Map/surface tuning: fast glassy ice center (controlled <= 215 km/h) vs snowy banks
-    const iceAccelMult = isGlacier ? (isIce ? 1.06 : 0.84) : (isIce ? 1.05 : 1.0);
-    const surfSpeedMult = isGlacier ? (isIce ? 1.08 : 0.68) : (isIce ? 1.04 : 1.0);
-    const surfDragMult = isGlacier && isIce ? 0.84 : (isIce ? 0.90 : 1.0);
+    // Unified ski physics (Stage 3 icy patches keep slight speed boost)
+    const iceAccelMult = isIce ? 1.05 : 1.0;
+    const surfSpeedMult = isIce ? 1.04 : 1.0;
+    const surfDragMult = isIce ? 0.90 : 1.0;
 
     if (this.grounded) {
       this.coyoteTimer = 0.12;
@@ -307,20 +306,16 @@ export class SkiPhysics {
       const vFwd = this.vx * fwdX + this.vz * fwdZ;
       const vLat = this.vx * rightX + this.vz * rightZ;
 
-      // Carving grip: crisp on snow, smooth sweeping drift on ice!
-      const latGrip = isGlacier && isIce
-        ? (this.isSliding ? 2.1 : 5.4)
-        : (isIce ? (this.isSliding ? 2.4 : 6.8) : (this.isSliding ? 3.2 : 8.8));
+      // Carving grip: crisp on snow, slightly smoother drift on ice patches
+      const latGrip = isIce ? (this.isSliding ? 2.4 : 6.8) : (this.isSliding ? 3.2 : 8.8);
       const newVLat = vLat * Math.exp(-latGrip * dt);
 
       // Drag scaled by preset, surface & boost (+ progressive high-speed aero drag)
       let aeroDrag = (this.isTucking ? 0.0038 : 0.0062) * dScale * surfDragMult;
       if (vFwd > 42) aeroDrag += (vFwd - 42) * 0.00045;
-      if (isGlacier && !isIce) aeroDrag += 0.010;
       if (this.boostTimer > 0) aeroDrag *= 0.72;
       if (this.isSliding) aeroDrag += 0.045;
-      const snowBankDrag = isGlacier && !isIce ? 0.36 : 0;
-      const edgeDrag = Math.abs(this.edgeAngle) * (isIce ? 0.09 : 0.14) + (this.isSliding ? 1.55 : 0) + snowBankDrag;
+      const edgeDrag = Math.abs(this.edgeAngle) * (isIce ? 0.09 : 0.14) + (this.isSliding ? 1.55 : 0);
       const speedLoss = (aeroDrag * vFwd * Math.abs(vFwd) + edgeDrag * vFwd) * dt;
       let newVFwd = Math.max(0, vFwd - speedLoss);
       if (this.tutorialMode) {
@@ -334,9 +329,9 @@ export class SkiPhysics {
       this.vx = fwdX * newVFwd + rightX * newVLat;
       this.vz = fwdZ * newVFwd + rightZ * newVLat;
 
-      // Enforce top speed cap (~200 km/h ALPINE_PEAK, ~215 km/h GLACIER_RIVER ice)
+      // Enforce top speed cap (~200 km/h snow, ~208 km/h Stage 3 ice patches)
       const horizSpeed = Math.hypot(this.vx, this.vz);
-      const maxSpeed = this._getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult);
+      const maxSpeed = this._getMaxSpeed(isIce, sScale, surfSpeedMult);
       if (horizSpeed > maxSpeed) {
         const s = maxSpeed / horizSpeed;
         this.vx *= s;
@@ -352,7 +347,7 @@ export class SkiPhysics {
       const airDrag = Math.exp(-0.08 * dt);
       this.vx *= airDrag;
       this.vz *= airDrag;
-      const absCap = isGlacier ? (isIce ? 59.72 : 34.0) : 55.55;
+      const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
       const airHoriz = Math.hypot(this.vx, this.vz);
       if (airHoriz > absCap) {
         const s = absCap / airHoriz;
@@ -705,16 +700,11 @@ export class SkiPhysics {
     this._checkObstacles();
   }
 
-  _getMaxSpeed(isGlacier, isIce, sScale, surfSpeedMult) {
+  _getMaxSpeed(isIce, sScale, surfSpeedMult) {
     if (this.tutorialMode) {
       return this.isTucking ? 42.0 : 32.0;
     }
-    let absCap = 55.55; // 200 km/h Stage 1 & Stage 3 snow
-    if (isGlacier) {
-      absCap = isIce ? 59.72 : 34.0; // 215 km/h Stage 2 Glacier ice, slower snowbank
-    } else if (this.mapId === 'TWILIGHT_SUMMIT' && isIce) {
-      absCap = 57.78; // 208 km/h Stage 3 ice patches
-    }
+    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
     const baseCap = (this.isTucking ? 45.0 : 37.0) * sScale * surfSpeedMult;
     const boostMult = 1 + 0.16 * this.boostIntensity;
     return Math.min(absCap, baseCap * boostMult);
@@ -729,14 +719,8 @@ export class SkiPhysics {
     // Punchy forward surge along heading, clamped safely to map top speed cap
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
-    const isGlacier = this.mapId === 'GLACIER_RIVER';
     const isIce = this.surface === 'ice';
-    let absCap = 55.55;
-    if (isGlacier) {
-      absCap = isIce ? 59.72 : 34.0;
-    } else if (this.mapId === 'TWILIGHT_SUMMIT' && isIce) {
-      absCap = 57.78;
-    }
+    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
     this.vx += fwdX * 3.6;
     this.vz += fwdZ * 3.6;
     const hSpd = Math.hypot(this.vx, this.vz);

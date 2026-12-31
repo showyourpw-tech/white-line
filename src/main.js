@@ -610,9 +610,7 @@ function init() {
     terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
-    skier.setEquipmentMode(meta.equipment);
     ghost.loadMap(selectedStageId, mode);
-    ghost.setEquipmentMode(meta.equipment);
     const initialPreset = getInitialPresetForStage(selectedStageId);
     applyEnvironmentPreset(initialPreset, true);
     ui.setGameMode(mode);
@@ -667,7 +665,6 @@ function init() {
     terrain.setEndlessMode(true, true);
     terrain.setMap('SUNRISE_RIDGE', true);
     physics.setMap('SUNRISE_RIDGE');
-    skier.setEquipmentMode('SKIS');
     ghost.stopRecording();
     applyEnvironmentPreset(ALPINE_BIOMES[0], true);
     physics.reset({ endlessMode: true, tutorialMode: true });
@@ -708,9 +705,7 @@ function init() {
     terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
-    skier.setEquipmentMode(meta.equipment);
     ghost.loadMap(selectedStageId, runMode);
-    ghost.setEquipmentMode(meta.equipment);
     ghost.startRecording();
     applyEnvironmentPreset(startPreset, true);
     appMode = 'PLAYING';
@@ -737,7 +732,6 @@ function init() {
     tut.checkTimer = 0;
     tut.checkText = null;
     ui.clearTransientInputs();
-    const meta = STAGE_BY_ID[selectedStageId];
     const mode = tour.state.gameMode;
     const isEndless = mode === 'ENDLESS';
     const startPreset = getInitialPresetForStage(selectedStageId);
@@ -745,7 +739,6 @@ function init() {
     terrain.setEndlessMode(isEndless, isEndless);
     terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
-    skier.setEquipmentMode(meta.equipment);
     ghost.stopRecording();
     ghost.loadMap(selectedStageId, mode);
     applyEnvironmentPreset(startPreset, true);
@@ -835,7 +828,6 @@ function init() {
         unlockedMax: tour.state.unlockedMax,
         allUnlock: tour.state.allUnlock,
         auroraIntensity: Number((skyDome.material.uniforms.uAuroraIntensity?.value || 0).toFixed(2)),
-        equipmentMode: skier.equipmentMode,
         surface: physics.surface,
         biome: physics.biomeName,
         preset: currentPreset.name,

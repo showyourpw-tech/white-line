@@ -1625,7 +1625,7 @@ body {
 }
 
 .stage-card[data-stage="GLACIER_RIVER"] .stage-card-tag {
-  color: rgba(124, 232, 255, 0.92);
+  color: rgba(255, 146, 86, 0.94);
 }
 
 .stage-card[data-stage="TWILIGHT_SUMMIT"] .stage-card-tag {
@@ -1644,7 +1644,7 @@ body {
 }
 
 .map-card[data-stage="GLACIER_RIVER"].active {
-  border-color: rgba(102, 232, 255, 0.92);
+  border-color: rgba(255, 120, 56, 0.92);
 }
 
 .map-card[data-stage="TWILIGHT_SUMMIT"].active {
@@ -1701,9 +1701,9 @@ body {
 }
 
 .hud-stage-badge[data-stage="GLACIER_RIVER"] {
-  color: #e0f9ff;
-  background: rgba(14, 140, 178, 0.52);
-  border-color: rgba(102, 232, 255, 0.8);
+  color: #ffe8d6;
+  background: rgba(186, 56, 22, 0.58);
+  border-color: rgba(255, 132, 72, 0.88);
 }
 
 .hud-stage-badge[data-stage="TWILIGHT_SUMMIT"] {

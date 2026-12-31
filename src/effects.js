@@ -246,8 +246,8 @@ export class EffectsSystem {
       this.powderMat.uniforms.uCoreColor.value.set(preset.sprayCore);
     }
     if (this.driftMat.uniforms.uSunRim) {
-      this.driftMat.uniforms.uSunRim.value.set(preset.sprayRim);
-      this.driftMat.uniforms.uCoreColor.value.set(preset.sprayCore);
+      this.driftMat.uniforms.uSunRim.value.set(preset.driftRim || preset.sprayRim);
+      this.driftMat.uniforms.uCoreColor.value.set(preset.driftCore || preset.sprayCore);
     }
   }
 

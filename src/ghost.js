@@ -60,7 +60,6 @@ export class GhostSystem {
     this.enabled = loadGhostEnabled();
     this.mapId = 'SUNRISE_RIDGE';
     this.mode = 'TOUR';
-    this.equipmentMode = 'ski';
 
     this.pbData = null;
     this._samples = [];
@@ -116,7 +115,7 @@ export class GhostSystem {
     rLeg.position.x = 0.14;
     this.bodyPivot.add(lLeg, rLeg);
 
-    // Twin ghost skis (visible on ALPINE_PEAK)
+    // Twin ghost skis
     this.skisGroup = new THREE.Group();
     const skiGeo = new THREE.BoxGeometry(0.13, 0.04, 2.0);
     const lSki = new THREE.Mesh(skiGeo, trimMat);
@@ -125,17 +124,6 @@ export class GhostSystem {
     rSki.position.x = 0.19;
     this.skisGroup.add(lSki, rSki);
     this.bodyPivot.add(this.skisGroup);
-
-    // Twin ghost skate blades (visible on GLACIER_RIVER)
-    this.bladesGroup = new THREE.Group();
-    this.bladesGroup.visible = false;
-    const bladeGeo = new THREE.BoxGeometry(0.03, 0.06, 0.52);
-    const lBlade = new THREE.Mesh(bladeGeo, trimMat);
-    lBlade.position.set(-0.18, 0.06, -0.02);
-    const rBlade = lBlade.clone();
-    rBlade.position.x = 0.18;
-    this.bladesGroup.add(lBlade, rBlade);
-    this.bodyPivot.add(this.bladesGroup);
 
     // Subtle ground cyan halo ring for instant readability at high speed
     const ringGeo = new THREE.RingGeometry(0.55, 0.85, 24);
@@ -170,13 +158,6 @@ export class GhostSystem {
       this.active = false;
     }
     return this.enabled;
-  }
-
-  setEquipmentMode(mode) {
-    this.equipmentMode = mode === 'skate' ? 'skate' : 'ski';
-    const isSkate = this.equipmentMode === 'skate';
-    this.skisGroup.visible = !isSkate;
-    this.bladesGroup.visible = isSkate;
   }
 
   loadMap(mapId, mode = 'TOUR') {

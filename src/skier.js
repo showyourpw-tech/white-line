@@ -237,29 +237,8 @@ export class SkierModel {
       buckle.position.set(0, -0.30, 0);
       knee.add(buckle);
 
-      // Ice Skate Blade assembly (shown automatically on GLACIER RIVER)
-      const skateMat = new THREE.MeshStandardMaterial({
-        color: '#DCEAF5',
-        roughness: 0.14,
-        metalness: 0.92
-      });
-      const bladeGroup = new THREE.Group();
-      bladeGroup.visible = false;
-      const holder = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, 0.30), skiTopWhite);
-      holder.position.set(0, -0.47, -0.05);
-      bladeGroup.add(holder);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.42), skateMat);
-      blade.position.set(0, -0.505, -0.06);
-      blade.castShadow = true;
-      bladeGroup.add(blade);
-      const bladeTip = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), skateMat);
-      bladeTip.scale.set(0.5, 1.0, 2.2);
-      bladeTip.position.set(0, -0.495, -0.27);
-      bladeGroup.add(bladeTip);
-      knee.add(bladeGroup);
-
       this.hips.add(hip);
-      return { hip, knee, bladeGroup };
+      return { hip, knee };
     };
 
     this.leftLeg = makeLeg(-1);
@@ -471,8 +450,6 @@ export class SkierModel {
     });
 
     // Pose animation state
-    this.equipmentMode = 'ski';
-    this._skatePhase = 0;
     this._tuckBlend = 0;
     this._slideBlend = 0;
     this._airBlend = 0;
@@ -496,24 +473,10 @@ export class SkierModel {
     camera.add(this.fpvRig);
   }
 
-  setEquipmentMode(mode) {
-    this.equipmentMode = mode === 'skate' ? 'skate' : 'ski';
-    const isSkate = this.equipmentMode === 'skate';
-    this.skisGroup.visible = !isSkate;
-    this.leftArm.pole.visible = !isSkate;
-    this.rightArm.pole.visible = !isSkate;
-    this.leftLeg.bladeGroup.visible = isSkate;
-    this.rightLeg.bladeGroup.visible = isSkate;
-    this.fpvLeftSki.visible = !isSkate;
-    this.fpvRightSki.visible = !isSkate;
-    this.fpvLeftPole.visible = !isSkate;
-    this.fpvRightPole.visible = !isSkate;
-  }
-
   setViewMode(mode) {
     const isFpv = mode === 'FPV';
     this.group.visible = !isFpv;
-    this.fpvRig.visible = isFpv && this.equipmentMode === 'ski';
+    this.fpvRig.visible = isFpv;
   }
 
   triggerLandingCompression(intensity) {
@@ -611,82 +574,7 @@ export class SkierModel {
     this._grabBlend = damp(this._grabBlend, wantGrab, 14, dt);
 
     const absLean = Math.abs(this._lean);
-    if (this.equipmentMode === 'skate') {
-      // ===== Athletic Ice-Skating Stride, Aero Tuck & Deep Edge Carve =====
-      const strideSpeed = state.grounded && !state.isTucking && !state.isSliding
-        ? Math.min(state.speed / 12, 2.2) * Math.max(0, 1 - absLean * 1.4)
-        : 0;
-      this._skatePhase += dt * (4.6 + Math.min(state.speed * 0.12, 3.8));
-      const stride = Math.sin(this._skatePhase) * strideSpeed * 0.55;
-      const pushLift = Math.max(0, Math.cos(this._skatePhase)) * strideSpeed;
-      const pushLiftR = Math.max(0, -Math.cos(this._skatePhase)) * strideSpeed;
-
-      const skateRoll = -this._lean * (0.58 + this._slideBlend * 0.16);
-      this.bodyPivot.rotation.z = skateRoll;
-      this.bodyPivot.position.x = -Math.sin(this._skatePhase) * strideSpeed * 0.05;
-
-      const crouch =
-        0.26 +
-        this._tuckBlend * 0.22 +
-        this._slideBlend * 0.14 +
-        absLean * 0.16 -
-        this._compress +
-        this._grabBlend * 0.12;
-      this.hips.position.y = 0.84 - crouch;
-
-      const baseKnee =
-        0.98 +
-        this._tuckBlend * 0.45 +
-        this._airBlend * 0.26 +
-        absLean * 0.28 +
-        Math.max(0, -this._compress) * 1.35 +
-        this._grabBlend * 0.88;
-      this.leftLeg.hip.rotation.set(
-        -baseKnee * 0.58 + stride * 0.55,
-        0,
-        -this._lean * 0.26 - pushLift * 0.16
-      );
-      this.leftLeg.knee.rotation.x = baseKnee * 1.04 - pushLift * 0.28;
-      this.rightLeg.hip.rotation.set(
-        -baseKnee * 0.58 - stride * 0.55,
-        0,
-        -this._lean * 0.26 + pushLiftR * 0.16
-      );
-      this.rightLeg.knee.rotation.x = baseKnee * 1.04 - pushLiftR * 0.28;
-
-      const torsoX = -(
-        0.74 +
-        this._tuckBlend * 0.38 +
-        this._slideBlend * 0.06 -
-        this._airBlend * 0.24 +
-        this._grabBlend * 0.40
-      );
-      this.torsoPivot.rotation.x = torsoX;
-      this.torsoPivot.rotation.y =
-        this._lean * 0.26 + stride * 0.14 - this._grabBlend * 0.18;
-      this.torsoPivot.rotation.z = this._lean * 0.18;
-      this.headPivot.rotation.x = Math.min(1.08, -torsoX * 0.9);
-      this.headPivot.rotation.y = -this.torsoPivot.rotation.y * 0.4;
-
-      // Sweeping speed-skater arms (tucked behind back on W, low & wide balance on carve)
-      const tuckArms = this._tuckBlend;
-      const lCarveReach = Math.max(0, -this._lean);
-      const rCarveReach = Math.max(0, this._lean);
-
-      const lShX = (0.35 - stride * 0.95) * (1 - tuckArms) + 1.05 * tuckArms + lCarveReach * 0.55 - this._airBlend * 0.2;
-      const lElX = (0.72 + Math.max(0, stride) * 0.28) * (1 - tuckArms) + 1.15 * tuckArms - lCarveReach * 0.35;
-      const lShZ = -(0.32 + rCarveReach * 0.65 + this._airBlend * 0.38 + this._grabBlend * 0.72) * (1 - tuckArms * 0.65);
-
-      const rShX = (0.35 + stride * 0.95) * (1 - tuckArms) + 1.05 * tuckArms + rCarveReach * 0.55 + this._grabBlend * 1.15 - this._airBlend * 0.2;
-      const rElX = (0.72 + Math.max(0, -stride) * 0.28) * (1 - tuckArms) + 1.15 * tuckArms - rCarveReach * 0.35 - this._grabBlend * 0.4;
-      const rShZ = (0.32 + lCarveReach * 0.65 + this._airBlend * 0.38 - this._grabBlend * 0.32) * (1 - tuckArms * 0.65);
-
-      this.leftArm.shoulder.rotation.set(lShX, 0, lShZ);
-      this.leftArm.elbow.rotation.set(lElX, 0, 0);
-      this.rightArm.shoulder.rotation.set(rShX, 0, rShZ);
-      this.rightArm.elbow.rotation.set(rElX, 0, 0);
-    } else {
-      this.bodyPivot.position.x = 0;
+    this.bodyPivot.position.x = 0;
 
       // 1. Dynamic lower-body carving lean, deep knee angulation & crisp ski edge roll
       const carveRoll = -this._lean * (0.48 + this._slideBlend * 0.18);
@@ -777,7 +665,6 @@ export class SkierModel {
       this.rightArm.shoulder.rotation.set(rShoulderX, 0, rShoulderZ);
       this.rightArm.elbow.rotation.set(rElbowX, 0, 0);
       this.rightArm.pole.rotation.set(rPoleX, 0, -0.08 * (1 - rPlant));
-    }
 
     // ===== Update FPV Rig (Ski Tips + Gloves/Cuffs/Poles) =====
     if (this.fpvRig.visible) {

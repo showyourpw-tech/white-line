@@ -193,7 +193,6 @@ export const STAGES = [
     shortCode: 'S1',
     name: 'SUNRISE RIDGE',
     subtitle: 'SKIS · ALPINE PEAK',
-    equipment: 'ski',
     length: 2000,
     gateInterval: 118,
     gateHalfSpan: 7.4,
@@ -203,9 +202,8 @@ export const STAGES = [
     id: 'GLACIER_RIVER',
     stageNum: 2,
     shortCode: 'S2',
-    name: 'GLACIER RIVER',
-    subtitle: 'SKATES · ICE CANYON',
-    equipment: 'skate',
+    name: 'VOLCANO RIDGE',
+    subtitle: 'SKIS · VOLCANIC LAVA',
     length: 2000,
     gateInterval: 115,
     gateHalfSpan: 6.6,
@@ -217,7 +215,6 @@ export const STAGES = [
     shortCode: 'S3',
     name: 'TWILIGHT SUMMIT',
     subtitle: 'FINALE · AURORA & ICE',
-    equipment: 'ski',
     length: 2000,
     gateInterval: 82,
     gateHalfSpan: 6.1,
@@ -354,47 +351,50 @@ export const ALPINE_BIOMES = [
 ];
 
 /**
- * Stage 2 (GLACIER RIVER): golden-hour backlit turquoise ice canyon + faster bear chase.
+ * Stage 2 (VOLCANO RIDGE, internal id GLACIER_RIVER): snowy ski piste flanked by flowing lava streams,
+ * dark volcanic ash-grey ~ deep navy sky, subtle warm orange rim, and minimal ember/ash drift.
  */
 export const GLACIER_RIVER_PRESET = {
   id: 'GLACIER_RIVER',
-  name: 'GLACIER RIVER',
-  sunDir: [0.22, 0.24, -0.94],
-  sunColor: '#FFD08A',
-  sunIntensity: 2.65,
-  sunCore: '#FFF3D6',
-  hemiSky: '#82B9E6',
-  hemiGround: '#8FC8D8',
-  hemiIntensity: 1.24,
-  fillColor: '#6EBCE0',
-  fillIntensity: 0.42,
-  skyZenith: '#2C629C',
-  skyMid: '#72A6D2',
-  skyRose: '#F0CFA2',
-  fogColor: '#E6CFAF',
-  fogDensity: 0.00135,
-  shadowBlue: '#5680A6',
-  exposure: 1.0,
-  snowLit: '#EDF5FC',
-  snowCool: '#9BBFD6',
-  mistTop: '#F5E4C8',
-  mistBottom: '#B8DCE8',
-  sprayRim: '#E0F7FF',
-  sprayCore: '#FFFFFF',
+  name: 'VOLCANO RIDGE',
+  sunDir: [0.36, 0.16, -0.92],
+  sunColor: '#FF8A42',
+  sunIntensity: 2.15,
+  sunCore: '#FFD4A8',
+  hemiSky: '#586A8C',
+  hemiGround: '#7A4634',
+  hemiIntensity: 1.12,
+  fillColor: '#FF6B2B',
+  fillIntensity: 0.38,
+  skyZenith: '#0E1528',
+  skyMid: '#252B3C',
+  skyRose: '#783B26',
+  fogColor: '#312E37',
+  fogDensity: 0.00145,
+  shadowBlue: '#353F56',
+  exposure: 0.98,
+  snowLit: '#DDE5F0',
+  snowCool: '#6B7A94',
+  mistTop: '#4A434B',
+  mistBottom: '#A64D28',
+  sprayRim: '#FF9A56',
+  sprayCore: '#EDF3FA',
+  driftRim: '#FF6824',
+  driftCore: '#A9A5AE',
   corridorScale: 1.0,
-  treeDensity: 0.9,
+  treeDensity: 0.72,
   boulderDensity: 1.25,
   kickerSpacing: 165,
-  kickerHeight: 2.0,
-  spindriftCount: 480,
-  spindriftFall: 1.3,
-  spindriftWindX: -8.0,
-  spindriftSizeScale: 0.95,
-  gravityScale: 1.04,
-  dragScale: 0.96,
-  maxSpeedScale: 1.05,
+  kickerHeight: 2.2,
+  spindriftCount: 240,
+  spindriftFall: 0.95,
+  spindriftWindX: -6.5,
+  spindriftSizeScale: 0.82,
+  gravityScale: 1.02,
+  dragScale: 0.98,
+  maxSpeedScale: 1.03,
   startSpeed: 12.2,
-  bearSpeedBonus: 2.6,
+  bearSpeedBonus: 2.4,
   auroraIntensity: 0,
   starIntensity: 0
 };
@@ -588,7 +588,7 @@ export const TWILIGHT_BIOMES = [
 /**
  * Seamless Endless Mode biome loops:
  * - ENDLESS_ALPINE_BIOMES: 8 x 500m = 4,000m full golden morning -> aurora summit cycle
- * - ENDLESS_GLACIER_BIOMES: 4 x 500m = 2,000m canyon mood cycle (golden -> mist -> crimson -> aurora)
+ * - ENDLESS_GLACIER_BIOMES: 4 x 500m = 2,000m volcanic mood cycle (ridge -> ashen -> caldera -> obsidian)
  */
 export const ENDLESS_ALPINE_BIOMES = [...ALPINE_BIOMES, ...TWILIGHT_BIOMES];
 
@@ -596,81 +596,81 @@ export const ENDLESS_GLACIER_BIOMES = [
   GLACIER_RIVER_PRESET,
   {
     ...GLACIER_RIVER_PRESET,
-    id: 'MISTY_GORGE',
-    name: 'MISTY GORGE',
-    sunColor: '#C4E6F2',
-    sunIntensity: 1.75,
-    hemiSky: '#8EB5CA',
-    hemiGround: '#6C94A8',
-    hemiIntensity: 1.28,
-    skyZenith: '#33526E',
-    skyMid: '#648CA8',
-    skyRose: '#9BBAC8',
-    fogColor: '#A8C4D2',
-    fogDensity: 0.0024,
-    shadowBlue: '#4B6F8A',
-    snowLit: '#DCEBF4',
-    snowCool: '#8AA8BE',
-    spindriftCount: 1100,
-    spindriftFall: 4.2,
-    spindriftWindX: -12.5,
-    bearSpeedBonus: 2.9,
+    id: 'ASHEN_GORGE',
+    name: 'ASHEN GORGE',
+    sunColor: '#E07A48',
+    sunIntensity: 1.85,
+    hemiSky: '#687082',
+    hemiGround: '#5F3B2E',
+    hemiIntensity: 1.15,
+    skyZenith: '#181C26',
+    skyMid: '#363A46',
+    skyRose: '#6B4236',
+    fogColor: '#3C3940',
+    fogDensity: 0.00205,
+    shadowBlue: '#3D4454',
+    snowLit: '#CFD7E2',
+    snowCool: '#6A7385',
+    spindriftCount: 300,
+    spindriftFall: 1.25,
+    spindriftWindX: -8.5,
+    bearSpeedBonus: 2.7,
     auroraIntensity: 0,
     starIntensity: 0
   },
   {
     ...GLACIER_RIVER_PRESET,
-    id: 'CRIMSON_CANYON',
-    name: 'CRIMSON CANYON',
-    sunDir: [0.44, 0.12, -0.89],
-    sunColor: '#FF7C66',
+    id: 'MAGMA_CALDERA',
+    name: 'MAGMA CALDERA',
+    sunDir: [0.42, 0.12, -0.90],
+    sunColor: '#FF6A2B',
     sunIntensity: 2.25,
-    sunCore: '#FFD8CC',
-    hemiSky: '#6C70BE',
-    hemiGround: '#6E8CA8',
-    hemiIntensity: 1.22,
-    skyZenith: '#1E1D4C',
-    skyMid: '#563070',
-    skyRose: '#E06B7E',
-    fogColor: '#9C6884',
-    fogDensity: 0.00165,
-    shadowBlue: '#4B5896',
-    exposure: 1.03,
-    snowLit: '#ECE2EE',
-    snowCool: '#808AB8',
-    spindriftCount: 820,
-    spindriftFall: 2.6,
-    bearSpeedBonus: 3.3,
-    auroraIntensity: 0.22,
-    starIntensity: 0.3
+    sunCore: '#FFC88C',
+    hemiSky: '#4A5270',
+    hemiGround: '#8C3F24',
+    hemiIntensity: 1.14,
+    skyZenith: '#111022',
+    skyMid: '#2D202C',
+    skyRose: '#8F361C',
+    fogColor: '#3A2828',
+    fogDensity: 0.0016,
+    shadowBlue: '#383A52',
+    exposure: 1.0,
+    snowLit: '#E0DCD9',
+    snowCool: '#6C6478',
+    spindriftCount: 280,
+    spindriftFall: 1.05,
+    bearSpeedBonus: 3.1,
+    auroraIntensity: 0,
+    starIntensity: 0.25
   },
   {
     ...GLACIER_RIVER_PRESET,
-    id: 'AURORA_GLACIER',
-    name: 'AURORA GLACIER',
-    sunDir: [0.28, 0.20, -0.94],
-    sunColor: '#8AEBD4',
-    sunIntensity: 1.85,
-    sunCore: '#E0FFF6',
-    hemiSky: '#5C96C8',
-    hemiGround: '#54789C',
-    hemiIntensity: 1.26,
-    fillColor: '#4EE6C8',
-    fillIntensity: 0.48,
-    skyZenith: '#070F28',
-    skyMid: '#122852',
-    skyRose: '#2A5876',
-    fogColor: '#2E4A68',
-    fogDensity: 0.00175,
-    shadowBlue: '#365680',
-    exposure: 1.06,
-    snowLit: '#E0F0FA',
-    snowCool: '#7096BE',
-    spindriftCount: 980,
-    spindriftFall: 3.2,
-    bearSpeedBonus: 3.8,
-    auroraIntensity: 0.9,
-    starIntensity: 0.95
+    id: 'OBSIDIAN_NIGHT',
+    name: 'OBSIDIAN NIGHT',
+    sunDir: [0.28, 0.18, -0.94],
+    sunColor: '#FF7D3B',
+    sunIntensity: 1.75,
+    sunCore: '#FFCCA0',
+    hemiSky: '#3A4A72',
+    hemiGround: '#723522',
+    hemiIntensity: 1.1,
+    fillColor: '#FF5B22',
+    fillIntensity: 0.42,
+    skyZenith: '#070B1A',
+    skyMid: '#151B30',
+    skyRose: '#56291E',
+    fogColor: '#22212B',
+    fogDensity: 0.00155,
+    shadowBlue: '#2A334D',
+    exposure: 1.04,
+    snowLit: '#D4DFEE',
+    snowCool: '#556585',
+    spindriftCount: 260,
+    spindriftFall: 1.0,
+    bearSpeedBonus: 3.4,
+    auroraIntensity: 0,
+    starIntensity: 0.85
   }
 ];
 
@@ -1046,13 +1046,14 @@ export function createTerrainMaterial(isLowSpec = false) {
     uWlShadowBlue: { value: SHADOW_BLUE.clone() },
     uWlSnowLit: { value: new THREE.Color('#E3EBF5') },
     uWlSnowCool: { value: new THREE.Color('#9EBAD9') },
+    uWlVolcanic: { value: 0.0 },
     uWlTime: { value: 0 }
   };
 
   const lowSpecDefine = isLowSpec ? '#define WL_LOW_SPEC\n' : '';
   mat.userData.uniforms = uniforms;
   mat.customProgramCacheKey = () =>
-    isLowSpec ? 'whiteline-alpine-terrain-v6-low' : 'whiteline-alpine-terrain-v6-high';
+    isLowSpec ? 'whiteline-alpine-terrain-v7-low' : 'whiteline-alpine-terrain-v7-high';
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWlSunDir = uniforms.uWlSunDir;
@@ -1060,6 +1061,7 @@ export function createTerrainMaterial(isLowSpec = false) {
     shader.uniforms.uWlShadowBlue = uniforms.uWlShadowBlue;
     shader.uniforms.uWlSnowLit = uniforms.uWlSnowLit;
     shader.uniforms.uWlSnowCool = uniforms.uWlSnowCool;
+    shader.uniforms.uWlVolcanic = uniforms.uWlVolcanic;
     shader.uniforms.uWlTime = uniforms.uWlTime;
 
     shader.vertexShader = shader.vertexShader
@@ -1095,6 +1097,7 @@ export function createTerrainMaterial(isLowSpec = false) {
         uniform vec3 uWlShadowBlue;
         uniform vec3 uWlSnowLit;
         uniform vec3 uWlSnowCool;
+        uniform float uWlVolcanic;
         uniform float uWlTime;
         varying vec3 vWlWorldPos;
         varying vec3 vWlWorldNormal;
@@ -1112,22 +1115,24 @@ export function createTerrainMaterial(isLowSpec = false) {
         float wlMacro = wlFbm2(wlXZ * 0.022);
         float wlDetail = wlFbm2(wlXZ * 0.14 + vec2(3.7, 9.2));
 
-        // Slope mask: steep FBM crags reveal dark alpine granite; gentle/mid slopes hold sculpted powder snow
+        // Slope mask: steep FBM crags reveal dark granite/basalt; gentle/mid slopes hold sculpted powder snow
         float wlSlope = wlN.y + (wlMacro - 0.5) * 0.16 + (wlDetail - 0.5) * 0.08;
         float wlSnowMask = smoothstep(0.60, 0.77, wlSlope);
         float wlCr1 = 0.0;
+        float wlLavaM = clamp(-vWlIceMask, 0.0, 1.0);
+        float wlLavaHeat = 0.0;
 
         vec3 wlBaseCol = vec3(0.0);
 
-        // Rugged stratified alpine granite (skipped on pure snow pixels)
+        // Rugged stratified alpine granite or dark volcanic basalt (skipped on pure snow pixels)
         if (wlSnowMask < 0.99) {
           float wlStrata = wlNoise2(vec2(vWlWorldPos.y * 0.45 + wlMacro * 3.1, (wlXZ.x + wlXZ.y) * 0.065));
           float wlCrack = wlFbm2(wlXZ * 0.32 + vec2(vWlWorldPos.y * 0.25, 1.4));
-          vec3 wlRockDark = vec3(0.15, 0.175, 0.215);
-          vec3 wlRockMid = vec3(0.32, 0.355, 0.41);
+          vec3 wlRockDark = mix(vec3(0.15, 0.175, 0.215), vec3(0.08, 0.085, 0.105), uWlVolcanic);
+          vec3 wlRockMid = mix(vec3(0.32, 0.355, 0.41), vec3(0.19, 0.185, 0.21), uWlVolcanic);
           vec3 wlRock = mix(wlRockDark, wlRockMid, wlStrata * 0.65 + wlCrack * 0.35);
           float wlLedge = smoothstep(0.48, 0.61, wlN.y + wlDetail * 0.12);
-          wlRock = mix(wlRock, uWlSnowLit * 0.88, wlLedge * 0.46);
+          wlRock = mix(wlRock, uWlSnowLit * mix(0.88, 0.72, uWlVolcanic), wlLedge * mix(0.46, 0.28, uWlVolcanic));
           wlBaseCol = wlRock;
         }
 
@@ -1147,7 +1152,23 @@ export function createTerrainMaterial(isLowSpec = false) {
           wlBaseCol = mix(wlBaseCol, wlSnow, wlSnowMask);
         }
 
-        // Glacial Turquoise Ice River & Ice Chute fracture veins
+        // Stage 2 Volcanic Lava streams flowing downhill along -Z (negative aSurface mask)
+        if (wlLavaM > 0.01) {
+          vec2 wlLavaUv1 = vec2(wlXZ.x * 0.075, wlXZ.y * 0.055 - uWlTime * 0.42);
+          vec2 wlLavaUv2 = vec2(wlXZ.x * 0.14 - 1.7, wlXZ.y * 0.095 - uWlTime * 0.68);
+          float wlFlowA = wlFbm2(wlLavaUv1);
+          float wlFlowB = wlNoise2(wlLavaUv2);
+          float wlPulse = 0.90 + 0.10 * sin(uWlTime * 2.1 + wlXZ.y * 0.06 + wlFlowA * 3.0);
+          wlLavaHeat = smoothstep(0.24, 0.78, wlFlowA * 0.62 + wlFlowB * 0.38) * wlPulse;
+          vec3 wlCrust = vec3(0.12, 0.07, 0.07);
+          vec3 wlMagmaRed = vec3(0.95, 0.24, 0.04);
+          vec3 wlMagmaGold = vec3(1.0, 0.62, 0.14);
+          vec3 wlLavaCol = mix(wlCrust, wlMagmaRed, smoothstep(0.10, 0.58, wlLavaHeat));
+          wlLavaCol = mix(wlLavaCol, wlMagmaGold, smoothstep(0.60, 0.96, wlLavaHeat));
+          wlBaseCol = mix(wlBaseCol, wlLavaCol, smoothstep(0.02, 0.28, wlLavaM));
+        }
+
+        // Stage 3 Ice patches (positive aSurface mask)
         float wlIceM = clamp(vWlIceMask, 0.0, 1.0);
         if (wlIceM > 0.01) {
           float wlIceDepth = wlNoise2(wlXZ * 0.045 + vec2(2.1, -1.7));
@@ -1181,7 +1202,9 @@ export function createTerrainMaterial(isLowSpec = false) {
         /* glsl */ `
         #include <roughnessmap_fragment>
         float wlBaseRough = mix(0.92, clamp(roughnessFactor * 0.88, 0.48, 0.78), wlSnowMask);
-        roughnessFactor = mix(wlBaseRough, 0.11, smoothstep(0.08, 0.55, vWlIceMask));
+        float wlLavaRough = mix(0.90, 0.42, wlLavaHeat);
+        wlBaseRough = mix(wlBaseRough, wlLavaRough, smoothstep(0.05, 0.35, wlLavaM));
+        roughnessFactor = mix(wlBaseRough, 0.11, smoothstep(0.08, 0.55, max(0.0, vWlIceMask)));
         `
       )
       .replace(
@@ -1190,16 +1213,25 @@ export function createTerrainMaterial(isLowSpec = false) {
         #include <emissivemap_fragment>
         vec3 wlViewDir = normalize(cameraPosition - vWlWorldPos);
         float wlESun = max(dot(wlN, uWlSunDir), 0.0);
-        float wlIceEm = smoothstep(0.05, 0.45, vWlIceMask);
+        float wlIceEm = smoothstep(0.05, 0.45, max(0.0, vWlIceMask));
 
         // Restrained cool glacier-blue shadow fill so cast shadows stay crisp & dark-blue-grey
         float wlBackFace = 1.0 - smoothstep(-0.15, 0.45, dot(wlN, uWlSunDir));
-        totalEmissiveRadiance += uWlShadowBlue * wlBackFace * wlSnowMask * (1.0 - wlIceEm) * 0.08;
+        totalEmissiveRadiance += uWlShadowBlue * wlBackFace * wlSnowMask * (1.0 - wlIceEm) * (1.0 - wlLavaM) * 0.08;
 
-        // Subtle warm golden-hour rim sheen (preventing white blowout)
+        // Subtle warm golden-hour / volcanic ember rim sheen (preventing white blowout)
         float wlFresnel = pow(1.0 - max(dot(wlN, wlViewDir), 0.0), 3.0);
         float wlBackSun = pow(max(dot(-wlViewDir, uWlSunDir), 0.0), 2.5);
-        totalEmissiveRadiance += uWlSunColor * wlFresnel * (0.16 + wlBackSun * 0.48) * wlSnowMask * (1.0 - wlIceEm * 0.5) * 0.14;
+        vec3 wlRimCol = mix(uWlSunColor, vec3(1.0, 0.48, 0.18), uWlVolcanic * 0.65);
+        totalEmissiveRadiance += wlRimCol * wlFresnel * (0.16 + wlBackSun * 0.48) * wlSnowMask * (1.0 - wlIceEm * 0.5) * (1.0 - wlLavaM) * mix(0.14, 0.22, uWlVolcanic);
+
+        // Low-cost UV-scrolling molten lava glow & warm bank edge bounce (zero PointLights!)
+        if (wlLavaM > 0.01) {
+          vec3 wlEmLava = mix(vec3(1.0, 0.28, 0.04), vec3(1.0, 0.72, 0.20), smoothstep(0.45, 0.96, wlLavaHeat));
+          totalEmissiveRadiance += wlEmLava * wlLavaHeat * smoothstep(0.04, 0.35, wlLavaM) * 1.65;
+          float wlBankGlow = smoothstep(0.0, 0.25, wlLavaM) * (1.0 - smoothstep(0.25, 0.75, wlLavaM));
+          totalEmissiveRadiance += vec3(0.85, 0.28, 0.08) * wlBankGlow * 0.35;
+        }
 
         // Glossy glacial ice Fresnel golden sun reflection + subsurface cyan crack glow (reuses wlCr1)
         if (wlIceEm > 0.01) {
@@ -1213,7 +1245,7 @@ export function createTerrainMaterial(isLowSpec = false) {
         #ifndef WL_LOW_SPEC
           // Soft circular snow micro-sparkle highlights (desktop only, tightened range)
           float wlSparkFade = 1.0 - smoothstep(14.0, 72.0, wlDist);
-          if (wlSparkFade > 0.01 && wlSnowMask > 0.35 && wlIceEm < 0.7) {
+          if (wlSparkFade > 0.01 && wlSnowMask > 0.35 && wlIceEm < 0.7 && wlLavaM < 0.08) {
             vec2 wlScaled = vWlWorldPos.xz * 16.0;
             vec2 wlCell = floor(wlScaled);
             float wlH1 = wlHash21(wlCell);
@@ -1514,8 +1546,9 @@ export function createWaterfallMaterial() {
     uniforms: {
       uTime: { value: 0 },
       uFogColor: { value: FOG_COLOR.clone() },
-      uDeepColor: { value: new THREE.Color('#42A8CC') },
-      uFoamColor: { value: new THREE.Color('#E8FBFF') }
+      uDeepColor: { value: new THREE.Color('#FF3B08') },
+      uFoamColor: { value: new THREE.Color('#FFCE54') },
+      uCrustColor: { value: new THREE.Color('#231616') }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1532,26 +1565,28 @@ export function createWaterfallMaterial() {
       uniform vec3 uFogColor;
       uniform vec3 uDeepColor;
       uniform vec3 uFoamColor;
+      uniform vec3 uCrustColor;
       varying vec2 vUv;
       varying float vDist;
       ${GLSL_NOISE_LIB}
       void main() {
-        float sideFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+        float sideFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
         float topFade = smoothstep(1.0, 0.90, vUv.y);
-        float botFade = smoothstep(0.0, 0.14, vUv.y);
+        float botFade = smoothstep(0.0, 0.12, vUv.y);
 
-        // Cascading vertical aerated water ribbons & frozen side ice edges
-        float flow1 = wlFbm2(vec2(vUv.x * 7.5, vUv.y * 5.0 + uTime * 1.45));
-        float flow2 = wlNoise2(vec2(vUv.x * 16.0, vUv.y * 9.0 + uTime * 2.65));
-        float stream = smoothstep(0.24, 0.82, flow1 * 0.65 + flow2 * 0.35);
+        // Downward-scrolling molten magma veins framed by cooled dark volcanic crust
+        float flow1 = wlFbm2(vec2(vUv.x * 6.5, vUv.y * 4.5 + uTime * 0.95));
+        float flow2 = wlNoise2(vec2(vUv.x * 13.0, vUv.y * 7.5 + uTime * 1.65));
+        float heat = smoothstep(0.24, 0.82, flow1 * 0.65 + flow2 * 0.35);
 
-        // Frozen translucent cyan crust along outer margins and top lip
-        float edgeIce = smoothstep(0.32, 0.05, min(vUv.x, 1.0 - vUv.x)) + smoothstep(0.82, 0.98, vUv.y) * 0.45;
-        vec3 col = mix(uDeepColor, uFoamColor, clamp(stream * 0.85 + edgeIce * 0.55 + (1.0 - vUv.y) * 0.25, 0.0, 1.0));
+        float edgeCrust = smoothstep(0.30, 0.04, min(vUv.x, 1.0 - vUv.x));
+        vec3 col = mix(uCrustColor, uDeepColor, smoothstep(0.10, 0.56, heat) * (1.0 - edgeCrust * 0.68));
+        col = mix(col, uFoamColor, smoothstep(0.56, 0.96, heat) * (1.0 - edgeCrust * 0.82));
+        col *= 1.15;
 
-        float alpha = sideFade * topFade * (0.58 + stream * 0.36) * mix(0.62, 1.0, botFade);
-        float fogAmt = 1.0 - exp(-pow(vDist * 0.00125, 2.0));
-        col = mix(col, uFogColor, clamp(fogAmt * 0.65, 0.0, 0.78));
+        float alpha = sideFade * topFade * (0.72 + heat * 0.28) * mix(0.66, 1.0, botFade);
+        float fogAmt = 1.0 - exp(-pow(vDist * 0.00145, 2.0));
+        col = mix(col, uFogColor, clamp(fogAmt * 0.62, 0.0, 0.78));
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(col, alpha);
       }
