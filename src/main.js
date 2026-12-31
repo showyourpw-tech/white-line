@@ -117,8 +117,8 @@ function init() {
   const fillLight = new THREE.DirectionalLight('#7CB4EC', 0.35);
   scene.add(fillLight);
 
-  // Core game modules
-  const terrain = new TerrainSystem(scene, isMobile, lowSpec);
+  // Core game modules (skipInitialBuild: applyStageSelection builds initial chunks once)
+  const terrain = new TerrainSystem(scene, isMobile, lowSpec, true);
   const skier = new SkierModel(scene, terrain);
   skier.attachFpvRigToCamera(camera);
 
@@ -150,6 +150,15 @@ function init() {
     checkTimer: 0,
     complete: false,
     autoTimer: 3.2
+  };
+  const tutHudState = {
+    stepIndex: 0,
+    progress: 0,
+    speedKmh: 0,
+    checking: false,
+    complete: false,
+    autoSec: 3.2,
+    checkText: null
   };
 
   const bear = new BearChaser(scene, terrain, {
@@ -544,9 +553,9 @@ function init() {
     const meta = STAGE_BY_ID[selectedStageId];
     const mode = tour.state.gameMode;
     const isEndless = mode === 'ENDLESS';
-    terrain.setTutorialMode(false);
+    terrain.setTutorialMode(false, true);
     terrain.setEndlessMode(isEndless, isEndless);
-    terrain.setMap(selectedStageId);
+    terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
     ghost.loadMap(selectedStageId, mode);
@@ -592,9 +601,9 @@ function init() {
     tut.complete = false;
     tut.autoTimer = 3.2;
 
-    terrain.setTutorialMode(true);
+    terrain.setTutorialMode(true, true);
     terrain.setEndlessMode(true, true);
-    terrain.setMap('SUNRISE_RIDGE');
+    terrain.setMap('SUNRISE_RIDGE', true);
     physics.setMap('SUNRISE_RIDGE');
     skier.setEquipmentMode('SKIS');
     ghost.stopRecording();
@@ -610,18 +619,21 @@ function init() {
     ui.clearTransientInputs();
     appMode = 'TUTORIAL';
     ui.setAppMode('TUTORIAL');
-    ui.updateTutorialHUD({
-      stepIndex: 0,
-      progress: 0,
-      speedKmh: physics.speedKmh,
-      checking: false,
-      complete: false,
-      autoSec: tut.autoTimer,
-      checkText: null
-    });
+    tutHudState.stepIndex = 0;
+    tutHudState.progress = 0;
+    tutHudState.speedKmh = physics.speedKmh;
+    tutHudState.checking = false;
+    tutHudState.complete = false;
+    tutHudState.autoSec = tut.autoTimer;
+    tutHudState.checkText = null;
+    ui.updateTutorialHUD(tutHudState);
   }
 
   function startStageRun(stageId = selectedStageId, forcedMode = null) {
+    tut.complete = false;
+    tut.checkTimer = 0;
+    tut.checkText = null;
+    ui.clearTransientInputs();
     selectedStageId = STAGE_BY_ID[stageId] ? stageId : 'SUNRISE_RIDGE';
     const runMode = forcedMode === 'ENDLESS' ? 'ENDLESS' : (forcedMode === 'TOUR' ? 'TOUR' : tour.state.gameMode);
     const isEndless = runMode === 'ENDLESS';
@@ -629,9 +641,9 @@ function init() {
     tour.selectStage(selectedStageId);
     const meta = STAGE_BY_ID[selectedStageId];
     const startPreset = getInitialPresetForStage(selectedStageId);
-    terrain.setTutorialMode(false);
+    terrain.setTutorialMode(false, true);
     terrain.setEndlessMode(isEndless, isEndless);
-    terrain.setMap(selectedStageId);
+    terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
     ghost.loadMap(selectedStageId, runMode);
@@ -657,13 +669,17 @@ function init() {
   }
 
   function returnToTitle() {
+    tut.complete = false;
+    tut.checkTimer = 0;
+    tut.checkText = null;
+    ui.clearTransientInputs();
     const meta = STAGE_BY_ID[selectedStageId];
     const mode = tour.state.gameMode;
     const isEndless = mode === 'ENDLESS';
     const startPreset = getInitialPresetForStage(selectedStageId);
-    terrain.setTutorialMode(false);
+    terrain.setTutorialMode(false, true);
     terrain.setEndlessMode(isEndless, isEndless);
-    terrain.setMap(selectedStageId);
+    terrain.setMap(selectedStageId, true);
     physics.setMap(selectedStageId);
     skier.setEquipmentMode(meta.equipment);
     ghost.stopRecording();
@@ -899,18 +915,14 @@ function init() {
       }
     }
 
-    ui.updateTutorialHUD({
-      stepIndex: tut.step,
-      progress,
-      speedKmh: physics.speedKmh,
-      checking: tut.checkTimer > 0,
-      complete: tut.complete,
-      autoSec: tut.autoTimer,
-      checkText:
-        tut.step === 4 && tut.checkTimer > 0
-          ? t(currentLang, 'tut.trickSuccess', { pts: tut.trickPoints || 500 })
-          : tut.checkText
-    });
+    tutHudState.stepIndex = tut.step;
+    tutHudState.progress = progress;
+    tutHudState.speedKmh = physics.speedKmh;
+    tutHudState.checking = tut.checkTimer > 0;
+    tutHudState.complete = tut.complete;
+    tutHudState.autoSec = tut.autoTimer;
+    tutHudState.checkText = tut.checkText;
+    ui.updateTutorialHUD(tutHudState);
   }
 
   const mainFocusVec = new THREE.Vector3();

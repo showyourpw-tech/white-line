@@ -141,6 +141,7 @@ export class UIController {
       window.matchMedia('(pointer: coarse)').matches ||
       'ontouchstart' in window ||
       navigator.maxTouchPoints > 0;
+    this._isMobileVp = this.isTouchDevice || window.innerWidth <= 720;
 
     this.input = {
       left: false,
@@ -725,8 +726,9 @@ export class UIController {
   resizeSpeedLines(w, h) {
     this._speedW = Math.max(1, w);
     this._speedH = Math.max(1, h);
+    this._isMobileVp = this.isTouchDevice || this._speedW <= 720;
     if (!this.speedCanvas) return;
-    const maxDpr = this.isMobileViewport() ? 1.0 : 1.25;
+    const maxDpr = this._isMobileVp ? 1.0 : 1.25;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.speedCanvas.width = Math.round(this._speedW * dpr);
     this.speedCanvas.height = Math.round(this._speedH * dpr);
@@ -753,7 +755,7 @@ export class UIController {
   }
 
   isMobileViewport() {
-    return this.isTouchDevice || window.innerWidth <= 720;
+    return this._isMobileVp;
   }
 
   isTutorialCompleted() {
@@ -818,7 +820,7 @@ export class UIController {
     const speedInt = Math.round(speedKmh);
     const autoSecInt = Math.max(1, Math.ceil(autoSec));
     const pct = isChecking || isComplete ? 1 : Math.max(0, Math.min(1, progress));
-    const progStr = pct.toFixed(3);
+    const progStr = pct.toFixed(2);
     const stepChanged = this._lastTutStep !== clampedStep || this._lastTutChecking !== isChecking || completeChanged;
 
     if (stepChanged) {
@@ -933,6 +935,7 @@ export class UIController {
   }
 
   setAppMode(mode) {
+    const prevMode = this._lastActiveMode;
     this._lastActiveMode = mode;
     this.titleScreen.classList.toggle('hidden', mode !== 'TITLE');
     this.hud.classList.toggle('visible', mode === 'PLAYING');
@@ -940,6 +943,10 @@ export class UIController {
     this.crashScreen.classList.toggle('visible', mode === 'CRASHED');
     if (this.finishScreen) {
       this.finishScreen.classList.toggle('visible', mode === 'FINISHED');
+    }
+    if (prevMode === 'TUTORIAL' && mode === 'PLAYING' && this.hudTrick) {
+      clearTimeout(this._trickHideTimer);
+      this.hudTrick.classList.remove('active', 'stomp', 'wobble');
     }
     if (this.tutorialHud) {
       const inTut = mode === 'TUTORIAL';
@@ -1324,7 +1331,7 @@ export class UIController {
       const prog = state.endlessMode
         ? ((state.distance % 2000) / 2000)
         : Math.max(0, Math.min(1, state.distance / 2000));
-      const progStr = prog.toFixed(3);
+      const progStr = prog.toFixed(2);
       if (progStr !== this._lastGoalProg) {
         this._lastGoalProg = progStr;
         this.hudGoalFill.style.transform = `scaleX(${progStr})`;
@@ -1365,7 +1372,7 @@ export class UIController {
       this.hudCombo.textContent = `x${state.combo}`;
     }
     if (showCombo) {
-      const pctStr = Math.max(0, Math.min(1, state.comboTimer / 4.6)).toFixed(3);
+      const pctStr = Math.max(0, Math.min(1, state.comboTimer / 4.6)).toFixed(2);
       if (pctStr !== this._lastComboPct) {
         this._lastComboPct = pctStr;
         this.hudComboFill.style.transform = `scaleX(${pctStr})`;
@@ -1373,7 +1380,7 @@ export class UIController {
     }
 
     // Boost gauge bar
-    const boostGaugeStr = Math.max(0, Math.min(1, state.boostGauge || 0)).toFixed(3);
+    const boostGaugeStr = Math.max(0, Math.min(1, state.boostGauge || 0)).toFixed(2);
     const boostInt = Math.max(0, Math.min(1, state.boostIntensity || 0));
     const boostActive = boostInt > 0.05;
     if (this.hudBoostFill && boostGaugeStr !== this._lastBoostGauge) {

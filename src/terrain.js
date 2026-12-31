@@ -398,7 +398,7 @@ const CHUNK_WIDTH = 320;
 const GATE_INTERVAL = 115;
 
 export class TerrainSystem {
-  constructor(scene, isMobile = false, lowSpec = false) {
+  constructor(scene, isMobile = false, lowSpec = false, skipInitialBuild = false) {
     this.scene = scene;
     this.isMobile = Boolean(isMobile);
     this.lowSpec = Boolean(isMobile || lowSpec);
@@ -454,11 +454,13 @@ export class TerrainSystem {
     this._initGlacierLandmarks();
     this._initFinishBasecamp();
 
-    // Populate initial course around z = 0
-    this.update(0, 0, true);
+    // Populate initial course around z = 0 unless caller immediately selects a stage
+    if (!skipInitialBuild) {
+      this.update(0, 0, true);
+    }
   }
 
-  setMap(mapId) {
+  setMap(mapId, skipReset = false) {
     let nextMap = 'SUNRISE_RIDGE';
     if (mapId === 'GLACIER_RIVER') nextMap = 'GLACIER_RIVER';
     else if (mapId === 'TWILIGHT_SUMMIT') nextMap = 'TWILIGHT_SUMMIT';
@@ -467,7 +469,9 @@ export class TerrainSystem {
     if (this.glacierGroup) {
       this.glacierGroup.visible = !this.tutorialMode && nextMap === 'GLACIER_RIVER';
     }
-    this.reset();
+    if (!skipReset) {
+      this.reset();
+    }
   }
 
   setEndlessMode(enabled, hideFinishArch = enabled) {
@@ -478,13 +482,17 @@ export class TerrainSystem {
     }
   }
 
-  setTutorialMode(enabled) {
+  setTutorialMode(enabled, skipReset = false) {
     this.tutorialMode = Boolean(enabled);
-    if (this.tutorialMode) {
-      if (this.finishGroup) this.finishGroup.visible = false;
-      if (this.glacierGroup) this.glacierGroup.visible = false;
+    if (this.finishGroup) {
+      this.finishGroup.visible = !this.tutorialMode && !this._hideFinishArch;
     }
-    this.reset();
+    if (this.glacierGroup) {
+      this.glacierGroup.visible = !this.tutorialMode && this.mapId === 'GLACIER_RIVER';
+    }
+    if (!skipReset) {
+      this.reset();
+    }
   }
 
   getGateInterval() {
