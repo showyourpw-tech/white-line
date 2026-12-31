@@ -43,8 +43,22 @@ function init() {
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0 ||
     window.innerWidth <= 720;
+  const lowSpec =
+    isMobile ||
+    Boolean(navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+    Boolean(navigator.deviceMemory && navigator.deviceMemory <= 4);
+  if (lowSpec) {
+    document.body.classList.add('low-spec');
+  }
   const SHADOW_MAP_SIZE = isMobile ? 512 : 1024;
-  const SHADOW_SPAN = isMobile ? 28 : 34;
+  const SHADOW_SPAN = isMobile ? 22 : 30;
+  let lowSpecFallback = false;
+  let lowFpsAccum = 0;
+  let warmupTime = 0;
+  let atmoBlendTimer = 0;
+  let shadowFrameTick = 0;
+  let lastShadowX = 1e9;
+  let lastShadowZ = 1e9;
 
   // Renderer: lightweight ACES filmic golden hour
   const renderer = new THREE.WebGLRenderer({
@@ -56,7 +70,9 @@ function init() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   // Scene & exponential atmospheric fog (dynamically tinted by active map/biome)
   const scene = new THREE.Scene();
@@ -75,8 +91,8 @@ function init() {
   let viewW = Math.max(1, window.innerWidth);
   let viewH = Math.max(1, window.innerHeight);
 
-  // Sky Dome (follows camera position so horizon is infinite)
-  const skyDome = createSkyDome();
+  // Sky Dome (Early-Z depth-tested skybox following camera position)
+  const skyDome = createSkyDome(lowSpec);
   scene.add(skyDome);
 
   // Lighting rig updated live by active environment/biome preset
@@ -86,15 +102,15 @@ function init() {
   const sunLight = new THREE.DirectionalLight('#F5A45B', 2.55);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 260;
+  sunLight.shadow.camera.near = 15;
+  sunLight.shadow.camera.far = 175;
   sunLight.shadow.camera.left = -SHADOW_SPAN;
   sunLight.shadow.camera.right = SHADOW_SPAN;
   sunLight.shadow.camera.top = SHADOW_SPAN;
   sunLight.shadow.camera.bottom = -SHADOW_SPAN;
   sunLight.shadow.bias = -0.00035;
   sunLight.shadow.normalBias = 0.025;
-  sunLight.shadow.radius = 2;
+  sunLight.shadow.radius = isMobile ? 1 : 2;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -102,12 +118,12 @@ function init() {
   scene.add(fillLight);
 
   // Core game modules
-  const terrain = new TerrainSystem(scene, isMobile);
+  const terrain = new TerrainSystem(scene, isMobile, lowSpec);
   const skier = new SkierModel(scene, terrain);
   skier.attachFpvRigToCamera(camera);
 
   const audio = new AudioEngine();
-  const effects = new EffectsSystem(scene, terrain, isMobile);
+  const effects = new EffectsSystem(scene, terrain, isMobile, lowSpec);
   const camCtrl = new CameraController(camera, terrain, skier);
 
   let currentLang = loadLang();
@@ -223,7 +239,7 @@ function init() {
       appMode = 'PLAYING';
       ui.setAppMode('PLAYING');
       ui.showCallout(t(currentLang, 'callout.endlessMode'));
-      ui.updateHUD(physics, camCtrl.modeLabel, bear, false);
+      ui.updateHUD(physics, camCtrl.modeLabel, bear);
     },
     onSelectStage: (stageId) => {
       if (!tour.isStageSelectable(stageId)) {
@@ -290,7 +306,8 @@ function init() {
   function syncViewport() {
     viewW = Math.max(1, window.innerWidth);
     viewH = Math.max(1, window.innerHeight);
-    const maxDpr = ui.isMobileViewport() ? 1.0 : 1.25;
+    const mobileVp = ui.isMobileViewport();
+    const maxDpr = mobileVp ? (lowSpecFallback ? 0.85 : 1.0) : (lowSpecFallback ? 1.0 : 1.25);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(viewW, viewH, true);
     camera.aspect = viewW / viewH;
@@ -348,6 +365,7 @@ function init() {
     onBiomeChange: (biome) => {
       targetPreset = biome;
       currentPreset = biome;
+      atmoBlendTimer = 5.5;
       physics.applyPreset(biome);
       effects.applyPreset(biome);
       ui.setPresetName(biome.name);
@@ -419,6 +437,7 @@ function init() {
   function applyEnvironmentPreset(preset, snapTerrain = true) {
     currentPreset = preset;
     targetPreset = preset;
+    atmoBlendTimer = 0;
     activeSunDir.set(...preset.sunDir).normalize();
 
     renderer.toneMappingExposure = preset.exposure;
@@ -587,7 +606,7 @@ function init() {
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
-    updateShadowLight(physics.x, physics.y, physics.z - 12);
+    updateShadowLight(physics.x, physics.y, physics.z - 12, true);
     ui.clearTransientInputs();
     appMode = 'TUTORIAL';
     ui.setAppMode('TUTORIAL');
@@ -626,6 +645,7 @@ function init() {
     camCtrl.setMode('CHASE');
     camCtrl.setTitleMode(false);
     camCtrl.snapToSkier(physics);
+    updateShadowLight(physics.x, physics.y, physics.z - 12, true);
     const rec = isEndless ? tour.getEndlessRecord(selectedStageId) : tour.getStageRecord(selectedStageId);
     ui.setGameMode(runMode);
     ui.updateStageCards(tour.state, selectedStageId);
@@ -661,18 +681,49 @@ function init() {
     ui.updateStageCards(tour.state, selectedStageId);
   }
 
-  // Texel-snapped shadow frustum tracking skier/focus to eliminate shadow shimmering
+  function enableLowSpecFallback() {
+    if (lowSpecFallback) return;
+    lowSpecFallback = true;
+    renderer.shadowMap.enabled = false;
+    sunLight.castShadow = false;
+    terrain.setLowSpec(true);
+    effects.setLowSpec(true);
+    document.body.classList.add('low-spec');
+    syncViewport();
+  }
+
+  // Texel-snapped shadow frustum tracking skier/focus with controlled autoUpdate=false refresh
   const worldUnitsPerTexel = (SHADOW_SPAN * 2) / SHADOW_MAP_SIZE;
-  function updateShadowLight(fx, fy, fz) {
+  function updateShadowLight(fx, fy, fz, force = false) {
+    if (!renderer.shadowMap.enabled || !sunLight.castShadow) return;
     const sx = Math.round(fx / worldUnitsPerTexel) * worldUnitsPerTexel;
     const sy = Math.round(fy / worldUnitsPerTexel) * worldUnitsPerTexel;
     const sz = Math.round(fz / worldUnitsPerTexel) * worldUnitsPerTexel;
+    const moved = sx !== lastShadowX || sz !== lastShadowZ;
     sunLight.target.position.set(sx, sy, sz);
     sunLight.position.set(
-      sx + activeSunDir.x * 110,
-      sy + activeSunDir.y * 110,
-      sz + activeSunDir.z * 110
+      sx + activeSunDir.x * 80,
+      sy + activeSunDir.y * 80,
+      sz + activeSunDir.z * 80
     );
+    shadowFrameTick++;
+    if (force) {
+      lastShadowX = sx;
+      lastShadowZ = sz;
+      renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+    if (isMobile || lowSpec) {
+      if (shadowFrameTick % 2 === 0 && (moved || appMode === 'PLAYING' || appMode === 'TUTORIAL')) {
+        lastShadowX = sx;
+        lastShadowZ = sz;
+        renderer.shadowMap.needsUpdate = true;
+      }
+    } else if (moved || appMode === 'PLAYING' || appMode === 'TUTORIAL') {
+      lastShadowX = sx;
+      lastShadowZ = sz;
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   window.addEventListener('resize', syncViewport);
@@ -691,6 +742,8 @@ function init() {
     get() {
       return {
         state: appMode,
+        lowSpec: lowSpec || lowSpecFallback,
+        shadowsEnabled: renderer.shadowMap.enabled,
         tutorialStep: tut.step + 1,
         tutorialComplete: tut.complete,
         mapId: selectedStageId,
@@ -875,6 +928,20 @@ function init() {
     elapsed += rawDt;
     skyDome.material.uniforms.uTime.value = elapsed;
 
+    if ((appMode === 'PLAYING' || appMode === 'TUTORIAL') && !lowSpecFallback) {
+      warmupTime += rawDt;
+      if (warmupTime > 2.0) {
+        if (fpsSmooth < 42) {
+          lowFpsAccum += rawDt;
+          if (lowFpsAccum >= 2.5) {
+            enableLowSpecFallback();
+          }
+        } else {
+          lowFpsAccum = Math.max(0, lowFpsAccum - rawDt * 1.5);
+        }
+      }
+    }
+
     if (appMode === 'TITLE') {
       const focusZ = camera.position.z - 55;
       const focusX = terrain.getCourseCenter(focusZ);
@@ -916,7 +983,8 @@ function init() {
         accumulator -= FIXED_DT;
       }
 
-      if (physics.endlessMode || selectedStageId === 'SUNRISE_RIDGE' || selectedStageId === 'TWILIGHT_SUMMIT') {
+      if (atmoBlendTimer > 0) {
+        atmoBlendTimer = Math.max(0, atmoBlendTimer - rawDt);
         lerpAtmosphereToward(targetPreset, rawDt);
       }
 

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { createSnowParticleMaterial, createCarveTrailMaterial } from './shader.js';
 
-const TRAIL_SEGMENTS = 110;
+const TRAIL_SEGMENTS = 100;
 
 class SkiRibbonTrail {
-  constructor(scene, material) {
+  constructor(scene, material, maxSegs = TRAIL_SEGMENTS) {
     this.scene = scene;
-    this.maxSegs = TRAIL_SEGMENTS;
+    this.maxSegs = maxSegs;
     this.head = 0;
     this.count = 0;
 
@@ -16,6 +16,15 @@ class SkiRibbonTrail {
     this.uvs = new Float32Array(vCount * 2);
     this.alphas = new Float32Array(vCount);
     const indices = new Uint16Array((this.maxSegs - 1) * 6);
+
+    for (let i = 0; i < this.maxSegs; i++) {
+      const u4 = i * 4;
+      const vCoord = i / (this.maxSegs - 1);
+      this.uvs[u4] = 0;
+      this.uvs[u4 + 1] = vCoord;
+      this.uvs[u4 + 2] = 1;
+      this.uvs[u4 + 3] = vCoord;
+    }
 
     for (let i = 0; i < this.maxSegs - 1; i++) {
       const a = i * 2;
@@ -94,14 +103,13 @@ class SkiRibbonTrail {
 
   upload() {
     const pos = this.positions;
-    const uv = this.uvs;
     const al = this.alphas;
+    const invMax = 1 / (this.maxSegs - 1);
 
     for (let i = 0; i < this.count; i++) {
       const s = this.samples[i];
       const i2 = i * 2;
       const p6 = i2 * 3;
-      const u4 = i2 * 2;
 
       pos[p6] = s.lx;
       pos[p6 + 1] = s.ly;
@@ -110,44 +118,52 @@ class SkiRibbonTrail {
       pos[p6 + 4] = s.ry;
       pos[p6 + 5] = s.rz;
 
-      const vCoord = i / (this.maxSegs - 1);
-      uv[u4] = 0;
-      uv[u4 + 1] = vCoord;
-      uv[u4 + 2] = 1;
-      uv[u4 + 3] = vCoord;
-
-      const fade = s.active ? Math.max(0, 1 - i / (this.maxSegs - 1)) : 0;
+      const fade = s.active ? Math.max(0, 1 - i * invMax) : 0;
       al[i2] = fade;
       al[i2 + 1] = fade;
     }
 
     this.geo.attributes.position.needsUpdate = true;
-    this.geo.attributes.uv.needsUpdate = true;
     this.geo.attributes.aAlpha.needsUpdate = true;
     this.geo.setDrawRange(0, Math.max(0, (this.count - 1) * 6));
   }
 }
 
 export class EffectsSystem {
-  constructor(scene, terrain, isMobile = false) {
+  constructor(scene, terrain, isMobile = false, lowSpec = false) {
     this.scene = scene;
     this.terrain = terrain;
     this.isMobile = Boolean(isMobile);
+    this.lowSpec = Boolean(isMobile || lowSpec);
+    this._lowSpecForced = false;
 
-    this.powderCount = this.isMobile ? 520 : 900;
-    this.spindriftCount = this.isMobile ? 360 : 700;
-    this._driftScale = this.isMobile ? 0.45 : 0.65;
-    this._sprayScale = this.isMobile ? 0.55 : 0.72;
+    this.powderCount = this.lowSpec ? 360 : 720;
+    this.spindriftCount = this.lowSpec ? 220 : 520;
+    this._driftScale = this.lowSpec ? 0.35 : 0.60;
+    this._sprayScale = this.lowSpec ? 0.45 : 0.68;
+    this._trailInterval = this.lowSpec ? 0.032 : 0.025;
     this._powderDirty = false;
 
     this.trailMat = createCarveTrailMaterial();
-    this.leftTrail = new SkiRibbonTrail(scene, this.trailMat);
-    this.rightTrail = new SkiRibbonTrail(scene, this.trailMat);
+    const trailSegs = this.lowSpec ? 76 : 100;
+    this.leftTrail = new SkiRibbonTrail(scene, this.trailMat, trailSegs);
+    this.rightTrail = new SkiRibbonTrail(scene, this.trailMat, trailSegs);
     this._trailAccum = 0;
     this._wasGrounded = false;
 
     this._initPowderSystem();
     this._initSpindrift();
+  }
+
+  setLowSpec(enabled) {
+    if (!enabled || this._lowSpecForced) return;
+    this._lowSpecForced = true;
+    this.lowSpec = true;
+    this._driftScale *= 0.5;
+    this._sprayScale *= 0.72;
+    this._trailInterval = 0.038;
+    this._driftCount = Math.max(40, Math.round(this._driftCount * 0.5));
+    this.driftGeo.setDrawRange(0, this._driftCount);
   }
 
   _initPowderSystem() {
@@ -365,48 +381,49 @@ export class EffectsSystem {
       const fwdZ = -Math.cos(state.heading);
 
       this._trailAccum += dt;
-      if (this._trailAccum >= 0.022) {
+      if (this._trailAccum >= this._trailInterval) {
         this._trailAccum = 0;
         const active = state.grounded && !state.crashed;
-        const n = state.normal;
-        const lift = 0.06;
-        const width = (isIce ? 0.075 : 0.15) + Math.abs(state.edgeAngle) * (isIce ? 0.06 : 0.11) + (state.isSliding ? 0.18 : 0);
-        const skiOffset = isIce ? 0.18 : 0.22;
+        if (active || this._wasGrounded) {
+          const n = state.normal;
+          const lift = 0.06;
+          const width = (isIce ? 0.075 : 0.15) + Math.abs(state.edgeAngle) * (isIce ? 0.06 : 0.11) + (state.isSliding ? 0.18 : 0);
+          const skiOffset = isIce ? 0.18 : 0.22;
 
-        const baseX = state.x - fwdX * 0.35 + n.x * lift;
-        const baseY = state.y + n.y * lift;
-        const baseZ = state.z - fwdZ * 0.35 + n.z * lift;
+          const baseX = state.x - fwdX * 0.35 + n.x * lift;
+          const baseZ = state.z - fwdZ * 0.35 + n.z * lift;
 
-        // Break ribbon cleanly if jumping
-        const connect = active && this._wasGrounded;
-        const lcx = baseX - rightX * skiOffset;
-        const lcz = baseZ - rightZ * skiOffset;
-        const rcx = baseX + rightX * skiOffset;
-        const rcz = baseZ + rightZ * skiOffset;
-        const lBaseY = this.terrain.getHeight(lcx, lcz) + 0.06;
-        const rBaseY = this.terrain.getHeight(rcx, rcz) + 0.06;
-        const rightSlopeY =
-          (this.terrain.getHeight(rcx + rightX * 0.25, rcz + rightZ * 0.25) -
-            this.terrain.getHeight(lcx - rightX * 0.25, lcz - rightZ * 0.25)) *
-          0.35;
+          // Break ribbon cleanly if jumping
+          const connect = active && this._wasGrounded;
+          const lcx = baseX - rightX * skiOffset;
+          const lcz = baseZ - rightZ * skiOffset;
+          const rcx = baseX + rightX * skiOffset;
+          const rcz = baseZ + rightZ * skiOffset;
+          const lBaseY = this.terrain.getHeight(lcx, lcz) + 0.06;
+          const rBaseY = this.terrain.getHeight(rcx, rcz) + 0.06;
+          const rightSlopeY =
+            (this.terrain.getHeight(rcx + rightX * 0.25, rcz + rightZ * 0.25) -
+              this.terrain.getHeight(lcx - rightX * 0.25, lcz - rightZ * 0.25)) *
+            0.35;
 
-        this.leftTrail.pushSample(
-          lcx,
-          lBaseY,
-          lcz,
-          rightX, rightSlopeY * 0.3, rightZ,
-          width, connect
-        );
-        this.rightTrail.pushSample(
-          rcx,
-          rBaseY,
-          rcz,
-          rightX, rightSlopeY * 0.3, rightZ,
-          width, connect
-        );
-        this.leftTrail.upload();
-        this.rightTrail.upload();
-        this._wasGrounded = active;
+          this.leftTrail.pushSample(
+            lcx,
+            lBaseY,
+            lcz,
+            rightX, rightSlopeY * 0.3, rightZ,
+            width, connect
+          );
+          this.rightTrail.pushSample(
+            rcx,
+            rBaseY,
+            rcz,
+            rightX, rightSlopeY * 0.3, rightZ,
+            width, connect
+          );
+          this.leftTrail.upload();
+          this.rightTrail.upload();
+          this._wasGrounded = active;
+        }
       }
 
       // 2. Backlit powder spray OR glittering ice crystal spray scaled with speed, edge angle, brake & boost

@@ -1275,7 +1275,7 @@ body {
     padding: 1.15rem 1.2rem 1.1rem;
   }
 
-  /* 2-row grid top HUD: Row 1 = Left stats | Right controls; Row 2 = Centered Rearview + Bear */
+  /* 2-row grid top HUD: Row 1 = Left stats | Right controls; Row 2 = Centered Bear distance badge */
   .hud-top-bar {
     position: absolute;
     top: max(10px, env(safe-area-inset-top, 10px));
@@ -2356,6 +2356,35 @@ body {
     padding: 0.42rem 0.68rem;
     font-size: 0.6rem;
   }
+}
+
+/* Disable expensive framebuffer backdrop-filter blur over live WebGL on mobile & low-spec GPUs */
+@media (max-width: 720px), (pointer: coarse) {
+  .hud-top-left,
+  .hud-top-right,
+  .hud-top-center,
+  .hud-speed-wrap,
+  .hud-combo-wrap,
+  .mobile-btn,
+  .tut-step-pill,
+  .tut-skip-btn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(12, 20, 36, 0.72);
+  }
+}
+
+body.low-spec .hud-top-left,
+body.low-spec .hud-top-right,
+body.low-spec .hud-top-center,
+body.low-spec .hud-speed-wrap,
+body.low-spec .hud-combo-wrap,
+body.low-spec .mobile-btn,
+body.low-spec .tut-step-pill,
+body.low-spec .tut-skip-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(12, 20, 36, 0.72);
 }
 
 

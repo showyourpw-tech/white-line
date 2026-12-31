@@ -53,6 +53,7 @@ export class BearChaser {
     this._rearBlend = 0;
     this._upVec = new THREE.Vector3(0, 1, 0);
     this._fwdVec = new THREE.Vector3();
+    this._negFwdVec = new THREE.Vector3();
     this._rightVec = new THREE.Vector3();
     this._lookMat = new THREE.Matrix4();
     this._normal = new THREE.Vector3(0, 1, 0);
@@ -275,8 +276,14 @@ export class BearChaser {
     // Record skier breadcrumb waypoints for organic curving chase path
     const lastPt = this._trail[this._trail.length - 1];
     if (!lastPt || Math.hypot(physics.x - lastPt.x, physics.z - lastPt.z) > 2.0) {
-      this._trail.push({ x: physics.x, z: physics.z });
-      if (this._trail.length > 60) this._trail.shift();
+      if (this._trail.length >= 60) {
+        const pt = this._trail.shift();
+        pt.x = physics.x;
+        pt.z = physics.z;
+        this._trail.push(pt);
+      } else {
+        this._trail.push({ x: physics.x, z: physics.z });
+      }
     }
 
     if (this.caught || physics.crashed) {
@@ -295,10 +302,10 @@ export class BearChaser {
       return;
     }
 
-    // Balanced bear pursuit speed keeping bear visible in 18-35m rearview mirror window:
+    // Balanced bear pursuit speed keeping tension steady in the 18-35m pursuit window:
     // - Braking (S) or slow cruising lets bear surge & close inside 15m quickly
     // - Boost lets skier break away cleanly up to 46m without elastic rubber-banding
-    // - Idle/cruising beyond 32m gives elastic catch-up so bear stays stalking in the mirror
+    // - Idle/cruising beyond 32m gives elastic catch-up so bear stays stalking behind
     const bonus = preset?.bearSpeedBonus ?? 0;
     const baseBearSpeed = 23.0 + bonus;
     const isAggressive = bonus >= 3.5;
@@ -354,7 +361,8 @@ export class BearChaser {
     if (this._fwdVec.lengthSq() > 0.0001) this._fwdVec.normalize();
     else this._fwdVec.set(0, 0, -1);
     this._rightVec.crossVectors(this._fwdVec, this._normal).normalize();
-    this._lookMat.makeBasis(this._rightVec, this._normal, this._fwdVec.clone().negate());
+    this._negFwdVec.copy(this._fwdVec).negate();
+    this._lookMat.makeBasis(this._rightVec, this._normal, this._negFwdVec);
 
     this.group.position.set(this.x, this.y, this.z);
     this.group.quaternion.setFromRotationMatrix(this._lookMat);

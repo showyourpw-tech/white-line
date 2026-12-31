@@ -141,6 +141,85 @@ function mergeGeometriesWithColors(parts) {
   return merged;
 }
 
+function mergeStaticGeometries(entries) {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  let hasUv = true;
+  const prepared = [];
+
+  for (const entry of entries) {
+    const g = entry.geo.clone();
+    if (entry.matrix) g.applyMatrix4(entry.matrix);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) hasUv = false;
+    const pos = g.attributes.position;
+    totalVerts += pos.count;
+    totalIndices += g.index ? g.index.count : pos.count;
+    prepared.push(g);
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = hasUv ? new Float32Array(totalVerts * 2) : null;
+  const indices = new Uint32Array(totalIndices);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (const g of prepared) {
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    const uv = uvs ? g.attributes.uv : null;
+    const count = pos.count;
+
+    positions.set(pos.array, vOffset * 3);
+    normals.set(norm.array, vOffset * 3);
+    if (uvs && uv) uvs.set(uv.array, vOffset * 2);
+
+    if (g.index) {
+      const idxArr = g.index.array;
+      for (let i = 0; i < idxArr.length; i++) {
+        indices[iOffset + i] = idxArr[i] + vOffset;
+      }
+      iOffset += idxArr.length;
+    } else {
+      for (let i = 0; i < count; i++) {
+        indices[iOffset + i] = vOffset + i;
+      }
+      iOffset += count;
+    }
+    vOffset += count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (uvs) merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  return merged;
+}
+
+function _createGlowTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(size * 0.5, size * 0.5, 2, size * 0.5, size * 0.5, size * 0.5);
+  g.addColorStop(0, 'rgba(255, 224, 150, 0.95)');
+  g.addColorStop(0.28, 'rgba(255, 160, 72, 0.58)');
+  g.addColorStop(0.62, 'rgba(255, 118, 42, 0.18)');
+  g.addColorStop(1, 'rgba(255, 96, 24, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Builds a smooth rounded alpine pine bough tier (indexed smooth normals, gentle soft droop — zero origami facets).
  */
@@ -185,18 +264,18 @@ function buildPineHighGeometry() {
   const parts = [];
 
   // Tapered smooth bark trunk with deep buried root shaft (-1.6m) for steep alpine slopes
-  const trunk = new THREE.CylinderGeometry(0.14, 0.42, 5.2, 8, 1);
+  const trunk = new THREE.CylinderGeometry(0.14, 0.42, 5.2, 7, 1);
   trunk.translate(0, 1.0, 0);
   trunk.computeVertexNormals();
   parts.push({ geo: trunk, color: bark, aoMinY: -1.6, aoMaxY: 3.6 });
 
-  // 5 lush overlapping smooth rounded tiers
+  // 5 lush overlapping smooth rounded tiers (slimmed segments for high FPS)
   const tiers = [
-    { r: 2.38, h: 2.85, y: 3.05, rSegs: 16, hSegs: 4, c: pineDeep, snowAmt: 0.78, seed: 11 },
-    { r: 2.02, h: 2.65, y: 4.45, rSegs: 16, hSegs: 4, c: pineMid, snowAmt: 0.84, seed: 23 },
-    { r: 1.62, h: 2.45, y: 5.80, rSegs: 14, hSegs: 4, c: pineDeep, snowAmt: 0.88, seed: 37 },
-    { r: 1.20, h: 2.25, y: 7.08, rSegs: 14, hSegs: 3, c: pineMid, snowAmt: 0.92, seed: 53 },
-    { r: 0.78, h: 2.05, y: 8.30, rSegs: 12, hSegs: 3, c: pineMid, snowAmt: 0.95, seed: 67 }
+    { r: 2.38, h: 2.85, y: 3.05, rSegs: 12, hSegs: 3, c: pineDeep, snowAmt: 0.78, seed: 11 },
+    { r: 2.02, h: 2.65, y: 4.45, rSegs: 11, hSegs: 3, c: pineMid, snowAmt: 0.84, seed: 23 },
+    { r: 1.62, h: 2.45, y: 5.80, rSegs: 10, hSegs: 2, c: pineDeep, snowAmt: 0.88, seed: 37 },
+    { r: 1.20, h: 2.25, y: 7.08, rSegs: 9, hSegs: 2, c: pineMid, snowAmt: 0.92, seed: 53 },
+    { r: 0.78, h: 2.05, y: 8.30, rSegs: 8, hSegs: 2, c: pineMid, snowAmt: 0.95, seed: 67 }
   ];
 
   tiers.forEach((t, idx) => {
@@ -316,28 +395,40 @@ function buildBoulderGeometry() {
 
 const CHUNK_LENGTH = 80;
 const CHUNK_WIDTH = 320;
-const SEG_X = 80;
-const SEG_Z = 32;
-const CELL_X = CHUNK_WIDTH / SEG_X; // 4.0m
-const CELL_Z = CHUNK_LENGTH / SEG_Z; // 2.5m
-const CHUNK_POOL_SIZE = 8;
-const HIGH_LOD_DIST_SQ = 90 * 90;
-const MAX_HIGH_TREES = 600;
-const MAX_LOW_TREES = 1300;
-const MAX_BOULDERS = 420;
 const GATE_INTERVAL = 115;
 
 export class TerrainSystem {
-  constructor(scene, isMobile = false) {
+  constructor(scene, isMobile = false, lowSpec = false) {
     this.scene = scene;
     this.isMobile = Boolean(isMobile);
+    this.lowSpec = Boolean(isMobile || lowSpec);
+    this._lowSpecForced = false;
+
+    this.segX = this.lowSpec ? 48 : 64;
+    this.segZ = this.lowSpec ? 20 : 24;
+    this.cellX = CHUNK_WIDTH / this.segX;
+    this.cellZ = CHUNK_LENGTH / this.segZ;
+    this.chunkPoolSize = this.lowSpec ? 6 : 7;
+    this.maxHighTrees = this.lowSpec ? 150 : 360;
+    this.maxLowTrees = this.lowSpec ? 420 : 820;
+    this.maxBoulders = this.lowSpec ? 130 : 260;
+    this.highLodDistSq = this.lowSpec ? 55 * 55 : 85 * 85;
+    this.mistBandCount = this.lowSpec ? 5 : 10;
+
+    this._gridH = new Float32Array((this.segX + 3) * (this.segZ + 3));
+    this._lastInstX = 1e9;
+    this._lastInstZ = 1e9;
+    this._bouldersDirty = true;
+    this._lastMistZ = 1e9;
+    this._mistFrame = 0;
+
     this.mapId = 'SUNRISE_RIDGE';
     this.stageMeta = STAGE_BY_ID.SUNRISE_RIDGE;
     this.endlessMode = false;
     this.tutorialMode = false;
     this._hideFinishArch = false;
     this.preset = ENV_PRESETS[0];
-    this.terrainMat = createTerrainMaterial();
+    this.terrainMat = createTerrainMaterial(this.lowSpec);
     this.mistMat = createMistMaterial();
     this.distantMat = createDistantMountainMaterial();
     this.waterfallMat = createWaterfallMaterial();
@@ -733,9 +824,12 @@ export class TerrainSystem {
 
     const halfW = this.getCorridorHalfWidth(z);
     const flankMask = smoothstep(12.0, 34.0, rawDist);
-    const lateralWarp =
-      (fbm2D(x * 0.011 + 4.3, z * 0.011 - 2.1, 4) - 0.5) * 38.0 +
-      (fbm2D(x * 0.028 - 7.1, z * 0.028 + 5.4, 3) - 0.5) * 16.0;
+    let lateralWarp = 0;
+    if (flankMask > 0.001) {
+      lateralWarp =
+        (fbm2D(x * 0.011 + 4.3, z * 0.011 - 2.1, 4) - 0.5) * 38.0 +
+        (fbm2D(x * 0.028 - 7.1, z * 0.028 + 5.4, 3) - 0.5) * 16.0;
+    }
     const distFromCenter = Math.max(0, rawDist + lateralWarp * flankMask);
 
     let valleyWall = 0;
@@ -750,11 +844,14 @@ export class TerrainSystem {
       valleyWall += Math.pow(cliffT, 1.22) * (16.0 + cliffNoise * 36.0);
     }
 
-    const ridgeA = 1.0 - Math.abs(fbm2D(x * 0.014 + 2.7, z * 0.014 - 5.3, 4) * 2.0 - 1.0);
-    const ridgeB = 1.0 - Math.abs(fbm2D(x * 0.036 - 9.1, z * 0.036 + 3.8, 3) * 2.0 - 1.0);
-    const cragHeight =
-      (Math.pow(ridgeA, 1.6) * 34.0 + Math.pow(ridgeB, 1.5) * 12.0) *
-      smoothstep(16.0, 62.0, rawDist);
+    let cragHeight = 0;
+    if (rawDist > 16.0) {
+      const ridgeA = 1.0 - Math.abs(fbm2D(x * 0.014 + 2.7, z * 0.014 - 5.3, 4) * 2.0 - 1.0);
+      const ridgeB = 1.0 - Math.abs(fbm2D(x * 0.036 - 9.1, z * 0.036 + 3.8, 3) * 2.0 - 1.0);
+      cragHeight =
+        (Math.pow(ridgeA, 1.6) * 34.0 + Math.pow(ridgeB, 1.5) * 12.0) *
+        smoothstep(16.0, 62.0, rawDist);
+    }
 
     const macro = (fbm2D(x * 0.016, z * 0.016, 4) - 0.5) * 8.5;
     const micro = (fbm2D(x * 0.068 + 11.3, z * 0.068 - 4.7, 2) - 0.5) * 1.25;
@@ -800,8 +897,8 @@ export class TerrainSystem {
   }
 
   _initChunkPool() {
-    for (let i = 0; i < CHUNK_POOL_SIZE; i++) {
-      const geo = new THREE.PlaneGeometry(CHUNK_WIDTH, CHUNK_LENGTH, SEG_X, SEG_Z);
+    for (let i = 0; i < this.chunkPoolSize; i++) {
+      const geo = new THREE.PlaneGeometry(CHUNK_WIDTH, CHUNK_LENGTH, this.segX, this.segZ);
       geo.rotateX(-Math.PI / 2);
       const vCount = geo.attributes.position.count;
       geo.setAttribute('aSurface', new THREE.BufferAttribute(new Float32Array(vCount), 1));
@@ -828,32 +925,36 @@ export class TerrainSystem {
     this.pineMat = createPineMaterial();
 
     const highGeo = buildPineHighGeometry();
-    this.treeHighMesh = new THREE.InstancedMesh(highGeo, this.pineMat, MAX_HIGH_TREES);
-    this.treeHighMesh.castShadow = !this.isMobile;
-    this.treeHighMesh.receiveShadow = !this.isMobile;
+    this.treeHighMesh = new THREE.InstancedMesh(highGeo, this.pineMat, this.maxHighTrees);
+    this.treeHighMesh.castShadow = !this.lowSpec;
+    this.treeHighMesh.receiveShadow = !this.lowSpec;
     this.treeHighMesh.frustumCulled = false;
     this.treeHighMesh.count = 0;
     this.scene.add(this.treeHighMesh);
 
     const lowGeo = buildPineLowGeometry();
-    this.treeLowMesh = new THREE.InstancedMesh(lowGeo, this.pineMat, MAX_LOW_TREES);
+    this.treeLowMesh = new THREE.InstancedMesh(lowGeo, this.pineMat, this.maxLowTrees);
     this.treeLowMesh.castShadow = false;
     this.treeLowMesh.receiveShadow = false;
     this.treeLowMesh.frustumCulled = false;
     this.treeLowMesh.count = 0;
     this.scene.add(this.treeLowMesh);
 
-    const rockTex = createRockTextures();
+    const rockTex = this.lowSpec ? { bumpMap: null, roughnessMap: null } : createRockTextures();
     const boulderMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.9,
-      metalness: 0.05,
-      bumpMap: rockTex.bumpMap || undefined,
-      bumpScale: 0.12,
-      roughnessMap: rockTex.roughnessMap || undefined
+      metalness: 0.05
     });
+    if (rockTex.bumpMap) {
+      boulderMat.bumpMap = rockTex.bumpMap;
+      boulderMat.bumpScale = 0.12;
+    }
+    if (rockTex.roughnessMap) {
+      boulderMat.roughnessMap = rockTex.roughnessMap;
+    }
     const boulderGeo = buildBoulderGeometry();
-    this.boulderMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, MAX_BOULDERS);
+    this.boulderMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, this.maxBoulders);
     this.boulderMesh.castShadow = false;
     this.boulderMesh.receiveShadow = true;
     this.boulderMesh.frustumCulled = false;
@@ -958,7 +1059,7 @@ export class TerrainSystem {
   _initMistBands() {
     this.mistBands = [];
     const geo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < this.mistBandCount; i++) {
       const mesh = new THREE.Mesh(geo, this.mistMat);
       mesh.renderOrder = 2;
       mesh.frustumCulled = false;
@@ -1033,25 +1134,29 @@ export class TerrainSystem {
       roughness: 0.55,
       metalness: 0.45
     });
-    const rockTex = createRockTextures();
+    const rockTex = this.lowSpec ? { bumpMap: null } : createRockTextures();
     const archRockMat = new THREE.MeshStandardMaterial({
       color: '#39414E',
       roughness: 0.9,
-      metalness: 0.05,
-      bumpMap: rockTex.bumpMap || undefined,
-      bumpScale: 0.14
+      metalness: 0.05
     });
+    if (rockTex.bumpMap) {
+      archRockMat.bumpMap = rockTex.bumpMap;
+      archRockMat.bumpScale = 0.14;
+    }
     const snowCapMat = new THREE.MeshStandardMaterial({
       color: '#EAF3FC',
       roughness: 0.72
     });
 
-    // 1. 4 Semi-frozen Waterfalls cascading down towering canyon cliffs
+    const dummy = this._dummy;
+
+    // 1. 4 Semi-frozen Waterfalls (merged icicles + mound -> 3 meshes per waterfall instead of 10)
     this.waterfalls = [];
-    const fallGeo = new THREE.PlaneGeometry(11.5, 42, 6, 12);
+    const fallGeo = new THREE.PlaneGeometry(11.5, 42, 4, 8);
     const icicleGeo = new THREE.ConeGeometry(0.45, 5.2, 6);
     icicleGeo.rotateX(Math.PI);
-    const moundGeo = new THREE.SphereGeometry(5.5, 10, 7);
+    const moundGeo = new THREE.SphereGeometry(5.5, 9, 6);
     moundGeo.scale(1.3, 0.34, 1.15);
     const mistGeo = new THREE.PlaneGeometry(24, 16);
 
@@ -1062,21 +1167,25 @@ export class TerrainSystem {
       curtain.renderOrder = 3;
       grp.add(curtain);
 
-      // Frozen cyan icicle spears along the top lip & sides
+      const iceParts = [];
       for (let k = -3; k <= 3; k++) {
-        const ic = new THREE.Mesh(icicleGeo, iceMat);
         const s = 0.7 + hash1(i * 19 + k + 10) * 0.95;
-        ic.scale.set(0.65 + hash1(k * 7 + i) * 0.5, s, 0.65 + hash1(k * 7 + i) * 0.5);
-        ic.position.set(k * 1.55, 39.2 - s * 1.8, 0.45);
-        grp.add(ic);
+        const r = 0.65 + hash1(k * 7 + i) * 0.5;
+        dummy.position.set(k * 1.55, 39.2 - s * 1.8, 0.45);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(r, s, r);
+        dummy.updateMatrix();
+        iceParts.push({ geo: icicleGeo, matrix: dummy.matrix.clone() });
       }
+      dummy.position.set(0, 0.35, 1.2);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      iceParts.push({ geo: moundGeo, matrix: dummy.matrix.clone() });
 
-      // Frozen splash mound at river edge
-      const mound = new THREE.Mesh(moundGeo, iceMat);
-      mound.position.set(0, 0.35, 1.2);
-      grp.add(mound);
+      const mergedIce = new THREE.Mesh(mergeStaticGeometries(iceParts), iceMat);
+      grp.add(mergedIce);
 
-      // Soft bottom spray mist
       const mist = new THREE.Mesh(mistGeo, this.mistMat);
       mist.position.set(0, 4.8, 2.2);
       mist.renderOrder = 4;
@@ -1087,7 +1196,7 @@ export class TerrainSystem {
       this.waterfalls.push({ group: grp, mist, slotIdx: -1 });
     }
 
-    // 2. 2 Wooden Suspension Bridges spanning high across the canyon gorge
+    // 2. 2 Wooden Suspension Bridges (merged per material -> 3 meshes per bridge instead of 49)
     this.bridges = [];
     const spanW = 46;
     const deckSegs = 24;
@@ -1096,70 +1205,85 @@ export class TerrainSystem {
     const beamGeo = new THREE.BoxGeometry(1.1, 0.85, 5.4);
     const ropeGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 5);
 
+    const darkParts = [];
+    const lightParts = [];
+    const cableParts = [];
+
+    for (const sx of [-spanW * 0.5, spanW * 0.5]) {
+      for (const sz of [-2.0, 2.0]) {
+        dummy.position.set(sx, 3.8, sz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        darkParts.push({ geo: towerGeo, matrix: dummy.matrix.clone() });
+      }
+      dummy.position.set(sx, 9.2, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      lightParts.push({ geo: beamGeo, matrix: dummy.matrix.clone() });
+    }
+    for (let i = 0; i <= deckSegs; i++) {
+      const t = i / deckSegs;
+      const x = (t - 0.5) * spanW;
+      const sag = -Math.sin(t * Math.PI) * 1.4;
+      dummy.position.set(x, sag, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      (i % 2 === 0 ? lightParts : darkParts).push({ geo: plankGeo, matrix: dummy.matrix.clone() });
+    }
+    for (const zSide of [-1.95, 1.95]) {
+      const pts = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        pts.push(new THREE.Vector3((t - 0.5) * spanW, 9.2 - Math.sin(t * Math.PI) * 6.4, zSide));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      cableParts.push({ geo: new THREE.TubeGeometry(curve, 18, 0.12, 5, false), matrix: null });
+
+      for (let i = 2; i <= 14; i += 2) {
+        const t = i / 16;
+        const x = (t - 0.5) * spanW;
+        const topY = 9.2 - Math.sin(t * Math.PI) * 6.4;
+        const botY = -Math.sin(t * Math.PI) * 1.4;
+        const len = Math.max(0.5, topY - botY);
+        dummy.position.set(x, (topY + botY) * 0.5, zSide);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, len, 1);
+        dummy.updateMatrix();
+        cableParts.push({ geo: ropeGeo, matrix: dummy.matrix.clone() });
+      }
+    }
+
+    const brDarkGeo = mergeStaticGeometries(darkParts);
+    const brLightGeo = mergeStaticGeometries(lightParts);
+    const brCableGeo = mergeStaticGeometries(cableParts);
+    for (const cp of cableParts) {
+      if (!cp.matrix) cp.geo.dispose();
+    }
+
     for (let b = 0; b < 2; b++) {
       const grp = new THREE.Group();
-      const lTowerA = new THREE.Mesh(towerGeo, timberDarkMat);
-      lTowerA.position.set(-spanW * 0.5, 3.8, -2.0);
-      const lTowerB = lTowerA.clone();
-      lTowerB.position.z = 2.0;
-      const lCross = new THREE.Mesh(beamGeo, timberMat);
-      lCross.position.set(-spanW * 0.5, 9.2, 0);
-
-      const rTowerA = lTowerA.clone();
-      rTowerA.position.x = spanW * 0.5;
-      const rTowerB = lTowerB.clone();
-      rTowerB.position.x = spanW * 0.5;
-      const rCross = lCross.clone();
-      rCross.position.x = spanW * 0.5;
-      grp.add(lTowerA, lTowerB, lCross, rTowerA, rTowerB, rCross);
-
-      // Gently sagging wooden plank deck
-      for (let i = 0; i <= deckSegs; i++) {
-        const t = i / deckSegs;
-        const x = (t - 0.5) * spanW;
-        const sag = -Math.sin(t * Math.PI) * 1.4;
-        const plank = new THREE.Mesh(plankGeo, i % 2 === 0 ? timberMat : timberDarkMat);
-        plank.position.set(x, sag, 0);
-        grp.add(plank);
-      }
-
-      // Main catenary suspension cables & vertical suspenders on front/back edges
-      for (const zSide of [-1.95, 1.95]) {
-        const pts = [];
-        for (let i = 0; i <= 16; i++) {
-          const t = i / 16;
-          const x = (t - 0.5) * spanW;
-          const y = 9.2 - Math.sin(t * Math.PI) * 6.4;
-          pts.push(new THREE.Vector3(x, y, zSide));
-        }
-        const curve = new THREE.CatmullRomCurve3(pts);
-        const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.12, 6, false), cableMat);
-        grp.add(cable);
-
-        for (let i = 2; i <= 14; i += 2) {
-          const t = i / 16;
-          const x = (t - 0.5) * spanW;
-          const topY = 9.2 - Math.sin(t * Math.PI) * 6.4;
-          const botY = -Math.sin(t * Math.PI) * 1.4;
-          const len = Math.max(0.5, topY - botY);
-          const rope = new THREE.Mesh(ropeGeo, cableMat);
-          rope.scale.set(1, len, 1);
-          rope.position.set(x, (topY + botY) * 0.5, zSide);
-          grp.add(rope);
-        }
-      }
-
+      grp.add(
+        new THREE.Mesh(brDarkGeo, timberDarkMat),
+        new THREE.Mesh(brLightGeo, timberMat),
+        new THREE.Mesh(brCableGeo, cableMat)
+      );
       grp.frustumCulled = false;
       this.glacierGroup.add(grp);
       this.bridges.push({ group: grp, slotIdx: -1 });
     }
 
-    // 3. 2 Natural Rock Arches spanning high over the frozen river
+    // 3. 2 Natural Rock Arches (merged per material -> 3 meshes per arch instead of 29)
     this.rockArches = [];
     const segGeo = new THREE.DodecahedronGeometry(3.6, 1);
     const capGeo = new THREE.DodecahedronGeometry(3.1, 0);
     for (let a = 0; a < 2; a++) {
       const grp = new THREE.Group();
+      const stoneParts = [];
+      const capParts = [];
+      const icicleParts = [];
       const archSegs = 13;
       const archRx = 22.5;
       const archRy = 14.5;
@@ -1167,26 +1291,35 @@ export class TerrainSystem {
         const ang = (i / archSegs) * Math.PI;
         const x = Math.cos(ang) * archRx;
         const y = Math.sin(ang) * archRy;
-        const stone = new THREE.Mesh(segGeo, archRockMat);
-        stone.position.set(x, y, (hash1(i * 11 + a * 7) - 0.5) * 1.8);
+        const z = (hash1(i * 11 + a * 7) - 0.5) * 1.8;
         const s = 0.85 + Math.abs(Math.cos(ang)) * 0.45;
-        stone.scale.set(s * 1.15, s * 0.92, 1.3 + hash1(i * 5) * 0.5);
-        stone.rotation.set(hash1(i) * 0.5, hash1(i * 3) * 0.8, ang * 0.6);
-        grp.add(stone);
+
+        dummy.position.set(x, y, z);
+        dummy.rotation.set(hash1(i) * 0.5, hash1(i * 3) * 0.8, ang * 0.6);
+        dummy.scale.set(s * 1.15, s * 0.92, 1.3 + hash1(i * 5) * 0.5);
+        dummy.updateMatrix();
+        stoneParts.push({ geo: segGeo, matrix: dummy.matrix.clone() });
 
         if (y > 4.5) {
-          const cap = new THREE.Mesh(capGeo, snowCapMat);
-          cap.position.set(x, y + 2.35, stone.position.z);
-          cap.scale.set(s * 1.05, 0.34, 1.18);
-          grp.add(cap);
+          dummy.position.set(x, y + 2.35, z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(s * 1.05, 0.34, 1.18);
+          dummy.updateMatrix();
+          capParts.push({ geo: capGeo, matrix: dummy.matrix.clone() });
         }
         if (y > 8.5 && i % 2 === 0) {
-          const ic = new THREE.Mesh(icicleGeo, iceMat);
-          ic.scale.set(0.75, 0.65 + hash1(i * 17) * 0.4, 0.75);
-          ic.position.set(x, y - 3.6, stone.position.z + 0.4);
-          grp.add(ic);
+          dummy.position.set(x, y - 3.6, z + 0.4);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0.75, 0.65 + hash1(i * 17) * 0.4, 0.75);
+          dummy.updateMatrix();
+          icicleParts.push({ geo: icicleGeo, matrix: dummy.matrix.clone() });
         }
       }
+      grp.add(
+        new THREE.Mesh(mergeStaticGeometries(stoneParts), archRockMat),
+        new THREE.Mesh(mergeStaticGeometries(capParts), snowCapMat),
+        new THREE.Mesh(mergeStaticGeometries(icicleParts), iceMat)
+      );
       grp.frustumCulled = false;
       this.glacierGroup.add(grp);
       this.rockArches.push({ group: grp, slotIdx: -1 });
@@ -1330,11 +1463,24 @@ export class TerrainSystem {
     porch.position.set(0, 0.1, 5.2);
     lodge.add(porch);
 
-    // Single lightweight warm PointLight for cozy alpine lodge ambiance
-    const glow = new THREE.PointLight('#FFB466', 3.4, 38, 1.4);
-    glow.position.set(-4.5, 4.2, 5.8);
-    lodge.add(glow);
-    this.lodgeGlowLight = glow;
+    // Lightweight additive glow halo replacing PointLight (eliminates PointLight loop on entire scene!)
+    const glowTex = _createGlowTexture();
+    const glowMatBase = glowTex
+      ? new THREE.MeshBasicMaterial({
+          map: glowTex,
+          transparent: true,
+          opacity: 0.58,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })
+      : null;
+    this.lodgeGlowHalo = null;
+    if (glowMatBase) {
+      this.lodgeGlowHalo = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), glowMatBase);
+      this.lodgeGlowHalo.position.set(-2.2, 3.6, 5.2);
+      lodge.add(this.lodgeGlowHalo);
+    }
 
     // Warm glowing eaves lanterns along front overhang (brightened on Stage 3 TWILIGHT SUMMIT)
     this.lodgeLanternMat = new THREE.MeshStandardMaterial({
@@ -1398,14 +1544,33 @@ export class TerrainSystem {
       this.campfireFlames.push(fm);
     }
 
-    this.campfireLight = new THREE.PointLight('#FF8E3C', 4.5, 48, 1.35);
-    this.campfireLight.position.set(0, 1.85, 0);
-    this.campfireGroup.add(this.campfireLight);
+    this.campfireGlowHalo = null;
+    if (glowTex) {
+      const fireGlowMat = new THREE.MeshBasicMaterial({
+        map: glowTex,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      this.campfireGlowHalo = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), fireGlowMat);
+      this.campfireGlowHalo.position.set(0, 1.4, 0.4);
+      this.campfireGroup.add(this.campfireGlowHalo);
+    }
     lodge.add(this.campfireGroup);
 
     this.finishGroup.add(lodge);
     this.finishGroup.frustumCulled = false;
     this.scene.add(this.finishGroup);
+    this._positionFinishBasecamp();
+  }
+
+  _positionFinishBasecamp() {
+    if (!this.finishGroup) return;
+    this.finishCenterX = this.getCourseCenter(this.finishZ);
+    const gY = this.getHeight(this.finishCenterX, this.finishZ);
+    this.finishGroup.position.set(this.finishCenterX, gY, this.finishZ);
   }
 
   _updateGlacierLandmarks(skierZ, elapsedTime) {
@@ -1432,9 +1597,12 @@ export class TerrainSystem {
         wf.group.position.set(bankX, baseY, wz);
         wf.group.rotation.y = side < 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
       }
-      wf.mist.material = this.mistMat;
-      const pulse = 1.0 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.14;
-      wf.mist.scale.set(pulse, pulse, 1);
+      const inRange = Math.abs(wf.group.position.z - skierZ) <= 420;
+      wf.group.visible = inRange;
+      if (inRange) {
+        const pulse = 1.0 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.14;
+        wf.mist.scale.set(pulse, pulse, 1);
+      }
     }
 
     // 2 pooling wooden suspension bridges high across the gorge
@@ -1451,6 +1619,7 @@ export class TerrainSystem {
         br.group.position.set(cX, riverY + 14.5 + (slot % 2) * 2.2, bz);
         br.group.rotation.y = (hash1(slot * 17 + 3) - 0.5) * 0.18;
       }
+      br.group.visible = Math.abs(br.group.position.z - skierZ) <= 420;
     }
 
     // 2 pooling natural rock arches spanning over the river (more frequent in Stage 2)
@@ -1467,6 +1636,7 @@ export class TerrainSystem {
         ar.group.position.set(cX, riverY - 0.8, az);
         ar.group.rotation.y = (hash1(slot * 23 + 11) - 0.5) * 0.22;
       }
+      ar.group.visible = Math.abs(ar.group.position.z - skierZ) <= 420;
     }
 
     if (this.waterfallMat?.uniforms?.uTime) {
@@ -1474,21 +1644,18 @@ export class TerrainSystem {
     }
   }
 
-  _updateFinishBasecamp(elapsedTime) {
+  _updateFinishBasecamp(skierZ, elapsedTime) {
     if (!this.finishGroup) return;
-    if (this._hideFinishArch || this.tutorialMode) {
+    if (this._hideFinishArch || this.tutorialMode || skierZ > -1450 || skierZ < -2250) {
       this.finishGroup.visible = false;
       return;
     }
     this.finishGroup.visible = true;
-    const cX = this.getCourseCenter(this.finishZ);
-    const gY = this.getHeight(cX, this.finishZ);
-    this.finishGroup.position.set(cX, gY, this.finishZ);
     for (let i = 0; i < this.finishFlags.length; i++) {
       this.finishFlags[i].rotation.y = Math.sin(elapsedTime * 4.8 + i * 1.4) * 0.22;
     }
 
-    // Animate cozy campfire flames & boost lantern beacon on Stage 3 aurora night
+    // Animate cozy campfire flames & additive glow halos (brighter on Stage 3 aurora night)
     const isTwilight = this.mapId === 'TWILIGHT_SUMMIT';
     if (this.campfireFlames) {
       for (let i = 0; i < this.campfireFlames.length; i++) {
@@ -1498,15 +1665,16 @@ export class TerrainSystem {
         fm.scale.set(flickX, flickY, flickX);
       }
     }
-    if (this.campfireLight) {
-      const baseInt = isTwilight ? 8.2 : 4.5;
-      this.campfireLight.intensity = baseInt + Math.sin(elapsedTime * 13.0) * 0.8 + Math.cos(elapsedTime * 7.3) * 0.45;
+    if (this.campfireGlowHalo) {
+      const pulse = 1.0 + Math.sin(elapsedTime * 10.5) * 0.10 + Math.cos(elapsedTime * 6.3) * 0.06;
+      this.campfireGlowHalo.scale.set(pulse, pulse, 1);
+      this.campfireGlowHalo.material.opacity = isTwilight ? 0.86 : 0.62;
     }
     if (this.lodgeLanternMat) {
       this.lodgeLanternMat.emissiveIntensity = isTwilight ? 2.6 : 1.5;
     }
-    if (this.lodgeGlowLight) {
-      this.lodgeGlowLight.intensity = isTwilight ? 6.0 : 3.4;
+    if (this.lodgeGlowHalo) {
+      this.lodgeGlowHalo.material.opacity = isTwilight ? 0.72 : 0.42;
     }
   }
 
@@ -1518,62 +1686,96 @@ export class TerrainSystem {
     chunk.minZ = minZ;
     chunk.maxZ = maxZ;
 
-    // Snap X origin to CELL_X grid so vertices align seamlessly between adjacent chunks
-    const centerX = Math.round(this.getCourseCenter(midZ) / CELL_X) * CELL_X;
+    // Snap X origin to cellX grid so vertices align seamlessly between adjacent chunks
+    const centerX = Math.round(this.getCourseCenter(midZ) / this.cellX) * this.cellX;
     chunk.mesh.position.set(centerX, 0, midZ);
+
+    const segX = this.segX;
+    const segZ = this.segZ;
+    const stride = segX + 3;
+    const gridH = this._gridH;
+    const x0 = centerX - CHUNK_WIDTH * 0.5;
+    const z0 = midZ - CHUNK_LENGTH * 0.5;
+    const cellX = this.cellX;
+    const cellZ = this.cellZ;
+
+    // Single padded height pass: eliminates 4x redundant getNormal() height evaluations per vertex
+    for (let gz = 0; gz < segZ + 3; gz++) {
+      const wz = z0 + (gz - 1) * cellZ;
+      const row = gz * stride;
+      for (let gx = 0; gx < stride; gx++) {
+        gridH[row + gx] = this.getHeight(x0 + (gx - 1) * cellX, wz);
+      }
+    }
 
     const pos = chunk.geo.attributes.position;
     const norm = chunk.geo.attributes.normal;
     const surf = chunk.geo.attributes.aSurface;
-    for (let i = 0; i < pos.count; i++) {
-      const worldX = pos.getX(i) + centerX;
-      const worldZ = pos.getZ(i) + midZ;
-      const h = this.getHeight(worldX, worldZ);
-      pos.setY(i, h);
-      this.getNormal(worldX, worldZ, this._tmpVec);
-      norm.setXYZ(i, this._tmpVec.x, this._tmpVec.y, this._tmpVec.z);
-      if (surf) {
-        surf.setX(i, this.getSurfaceMask(worldX, worldZ));
+    const inv2CellX = 0.5 / cellX;
+    const inv2CellZ = 0.5 / cellZ;
+    let i = 0;
+    for (let iz = 0; iz <= segZ; iz++) {
+      const wz = z0 + iz * cellZ;
+      const row = (iz + 1) * stride;
+      const rowU = iz * stride;
+      const rowD = (iz + 2) * stride;
+      for (let ix = 0; ix <= segX; ix++, i++) {
+        const wx = x0 + ix * cellX;
+        const h = gridH[row + ix + 1];
+        const hL = gridH[row + ix];
+        const hR = gridH[row + ix + 2];
+        const hU = gridH[rowU + ix + 1];
+        const hD = gridH[rowD + ix + 1];
+        const nx = (hL - hR) * inv2CellX;
+        const nz = (hU - hD) * inv2CellZ;
+        const invLen = 1.0 / Math.hypot(nx, 1.0, nz);
+
+        pos.setY(i, h);
+        norm.setXYZ(i, nx * invLen, invLen, nz * invLen);
+        if (surf) {
+          surf.setX(i, this.getSurfaceMask(wx, wz));
+        }
       }
     }
     pos.needsUpdate = true;
     norm.needsUpdate = true;
     if (surf) surf.needsUpdate = true;
 
-    // Deterministic trees & boulders for this chunk
+    // Deterministic trees & boulders with precomputed 4x4 instance matrices
     chunk.trees.length = 0;
     chunk.boulders.length = 0;
     chunk.obstacles.length = 0;
+    const dummy = this._dummy;
 
     if (this.tutorialMode) {
-      const treeAttempts = 160;
-      for (let i = 0; i < treeAttempts; i++) {
-        const s = chunkIdx * 10000 + i * 31;
+      const treeAttempts = this.lowSpec ? 80 : 120;
+      for (let t = 0; t < treeAttempts; t++) {
+        const s = chunkIdx * 10000 + t * 31;
         const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
         const side = hash1(s + 4) < 0.5 ? -1 : 1;
         const flankDist = 36.0 + hash1(s + 5) * 52.0;
         const rx = side * flankDist;
         const ry = this.getHeight(rx, rz);
         const scale = 0.92 + hash1(s + 6) * 0.52;
-        const pr = 0.65 * scale;
-        const minBaseY = Math.min(
-          ry,
-          this.getHeight(rx + pr, rz),
-          this.getHeight(rx - pr, rz),
-          this.getHeight(rx, rz + pr),
-          this.getHeight(rx, rz - pr)
-        );
-        const treeY = minBaseY - 0.55 * scale;
+        this.getNormal(rx, rz, this._tmpVec);
+        const ny = this._tmpVec.y;
+        const slopeTan = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(0.35, ny);
+        const treeY = ry - (0.55 + slopeTan * 0.85) * scale;
+        const rotY = hash1(s + 7) * Math.PI * 2;
+        const leanX = (hash1(s + 8) - 0.5) * 0.05;
+        const leanZ = (hash1(s + 9) - 0.5) * 0.05;
+        dummy.position.set(rx, treeY, rz);
+        dummy.rotation.set(leanX, rotY, leanZ);
+        dummy.scale.setScalar(scale);
+        dummy.updateMatrix();
         chunk.trees.push({
-          id: chunkIdx * 10000 + i,
+          id: chunkIdx * 10000 + t,
           x: rx,
           y: treeY,
           z: rz,
           scale,
-          rotY: hash1(s + 7) * Math.PI * 2,
-          leanX: (hash1(s + 8) - 0.5) * 0.05,
-          leanZ: (hash1(s + 9) - 0.5) * 0.05,
-          radius: 0.70 * scale
+          radius: 0.70 * scale,
+          m: Float32Array.from(dummy.matrix.elements)
         });
       }
       return;
@@ -1583,11 +1785,14 @@ export class TerrainSystem {
     const isGlacier = this.mapId === 'GLACIER_RIVER';
     const activeBiome = isGlacier ? GLACIER_RIVER_PRESET : this.getBiomeAtDistance(midD).biome;
 
-    // Target dense alpine pine forest scaled by biome/map treeDensity (kept lean in canyon for 60fps)
-    const treeDens = (activeBiome?.treeDensity ?? 1.0) * (isGlacier ? 0.42 : 1.0);
+    const treeTierScale = this.lowSpec ? 0.52 : 0.78;
+    const boulderTierScale = this.lowSpec ? 0.65 : 0.85;
+
+    // Target dense alpine pine forest scaled by biome/map treeDensity & device tier
+    const treeDens = (activeBiome?.treeDensity ?? 1.0) * (isGlacier ? 0.42 : 1.0) * treeTierScale;
     const treeAttempts = Math.round((chunkIdx < 0 ? 280 : 540) * treeDens);
-    for (let i = 0; i < treeAttempts; i++) {
-      const s = chunkIdx * 10000 + i * 31;
+    for (let t = 0; t < treeAttempts; t++) {
+      const s = chunkIdx * 10000 + t * 31;
       const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
       const d = -rz;
 
@@ -1638,32 +1843,27 @@ export class TerrainSystem {
       const scale = distFromCenter < 24.0
         ? 0.62 + hash1(s + 6) * 0.30
         : 0.92 + hash1(s + 6) * 0.58;
-      // 5-point perimeter base sampling + slope sink so trunks never float on steep walls
-      const pr = 0.65 * scale;
-      const minBaseY = Math.min(
-        ry,
-        this.getHeight(rx + pr, rz),
-        this.getHeight(rx - pr, rz),
-        this.getHeight(rx, rz + pr),
-        this.getHeight(rx, rz - pr)
-      );
+      // Analytical slope sink using already-computed normal (avoids 4 extra getHeight calls per tree)
       const ny = this._tmpVec.y;
       const slopeTan = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(0.35, ny);
-      const treeY = minBaseY - (0.45 + slopeTan * 0.45) * scale;
+      const treeY = ry - (0.55 + slopeTan * 0.85) * scale;
       const rotY = hash1(s + 7) * Math.PI * 2;
       const leanX = (hash1(s + 8) - 0.5) * 0.05;
       const leanZ = (hash1(s + 9) - 0.5) * 0.05;
 
+      dummy.position.set(rx, treeY, rz);
+      dummy.rotation.set(leanX, rotY, leanZ);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+
       const tree = {
-        id: chunkIdx * 10000 + i,
+        id: chunkIdx * 10000 + t,
         x: rx,
         y: treeY,
         z: rz,
         scale,
-        rotY,
-        leanX,
-        leanZ,
-        radius: 0.70 * scale
+        radius: 0.70 * scale,
+        m: Float32Array.from(dummy.matrix.elements)
       };
       chunk.trees.push(tree);
       if (distFromCenter < halfW + 14) {
@@ -1678,11 +1878,11 @@ export class TerrainSystem {
       }
     }
 
-    // Alpine granite boulders scaled by biome/map boulderDensity (never inside river/corridor)
-    const boulderDens = activeBiome?.boulderDensity ?? 1.0;
+    // Alpine granite boulders scaled by biome/map boulderDensity & device tier (never inside river/corridor)
+    const boulderDens = (activeBiome?.boulderDensity ?? 1.0) * boulderTierScale;
     const boulderAttempts = Math.round((chunkIdx < 0 ? 18 : 34) * boulderDens);
-    for (let i = 0; i < boulderAttempts; i++) {
-      const s = chunkIdx * 10000 + 5000 + i * 37;
+    for (let bIdx = 0; bIdx < boulderAttempts; bIdx++) {
+      const s = chunkIdx * 10000 + 5000 + bIdx * 37;
       const rz = minZ + hash1(s + 1) * CHUNK_LENGTH;
       const d = -rz;
 
@@ -1719,16 +1919,21 @@ export class TerrainSystem {
         : 1.8 + hash1(s + 6) * 2.5;
       const rotY = hash1(s + 7) * Math.PI * 2;
       const rotZ = (hash1(s + 8) - 0.5) * 0.18;
+      const by = ry - scale * 0.48;
+
+      dummy.position.set(rx, by, rz);
+      dummy.rotation.set(0.15, rotY, rotZ);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
 
       const boulder = {
-        id: chunkIdx * 10000 + 5000 + i,
+        id: chunkIdx * 10000 + 5000 + bIdx,
         x: rx,
-        y: ry - scale * 0.48,
+        y: by,
         z: rz,
         scale,
-        rotY,
-        rotZ,
-        radius: scale * 0.90
+        radius: scale * 0.90,
+        m: Float32Array.from(dummy.matrix.elements)
       };
       chunk.boulders.push(boulder);
       if (Math.abs(rx - courseC) < halfW + 14) {
@@ -1788,56 +1993,83 @@ export class TerrainSystem {
     }
   }
 
-  _rebuildInstances(skierX, skierZ) {
+  _rebuildInstances(skierX, skierZ, rebuildBoulders = false) {
+    this._lastInstX = skierX;
+    this._lastInstZ = skierZ;
+
     let highCount = 0;
     let lowCount = 0;
     let boulderCount = 0;
-    const dummy = this._dummy;
+    const highArr = this.treeHighMesh.instanceMatrix.array;
+    const lowArr = this.treeLowMesh.instanceMatrix.array;
+    const doBoulders = rebuildBoulders || this._bouldersDirty;
+    const boulderArr = this.boulderMesh.instanceMatrix.array;
+    const lodDistSq = this.highLodDistSq;
+    const maxHigh = this.maxHighTrees;
+    const maxLow = this.maxLowTrees;
+    const maxBoulders = this.maxBoulders;
 
-    for (const chunk of this.chunks) {
+    for (let c = 0; c < this.chunks.length; c++) {
+      const chunk = this.chunks[c];
       if (chunk.chunkIdx === null) continue;
 
-      for (const tree of chunk.trees) {
+      const trees = chunk.trees;
+      for (let t = 0; t < trees.length; t++) {
+        const tree = trees[t];
         const dx = tree.x - skierX;
         const dz = tree.z - skierZ;
         const distSq = dx * dx + dz * dz;
-        dummy.position.set(tree.x, tree.y, tree.z);
-        dummy.rotation.set(tree.leanX, tree.rotY, tree.leanZ);
-        dummy.scale.setScalar(tree.scale);
-        dummy.updateMatrix();
-
-        if (distSq < HIGH_LOD_DIST_SQ && highCount < MAX_HIGH_TREES) {
-          this.treeHighMesh.setMatrixAt(highCount++, dummy.matrix);
-        } else if (lowCount < MAX_LOW_TREES) {
-          this.treeLowMesh.setMatrixAt(lowCount++, dummy.matrix);
+        if (distSq < lodDistSq && highCount < maxHigh) {
+          highArr.set(tree.m, highCount * 16);
+          highCount++;
+        } else if (lowCount < maxLow) {
+          lowArr.set(tree.m, lowCount * 16);
+          lowCount++;
         }
       }
 
-      for (const b of chunk.boulders) {
-        if (boulderCount >= MAX_BOULDERS) break;
-        dummy.position.set(b.x, b.y, b.z);
-        dummy.rotation.set(0.15, b.rotY, b.rotZ);
-        dummy.scale.setScalar(b.scale);
-        dummy.updateMatrix();
-        this.boulderMesh.setMatrixAt(boulderCount++, dummy.matrix);
+      if (doBoulders) {
+        const boulders = chunk.boulders;
+        for (let b = 0; b < boulders.length; b++) {
+          if (boulderCount >= maxBoulders) break;
+          boulderArr.set(boulders[b].m, boulderCount * 16);
+          boulderCount++;
+        }
       }
     }
 
     this.treeHighMesh.count = highCount;
     this.treeLowMesh.count = lowCount;
-    this.boulderMesh.count = boulderCount;
     this.treeHighMesh.instanceMatrix.needsUpdate = true;
     this.treeLowMesh.instanceMatrix.needsUpdate = true;
-    this.boulderMesh.instanceMatrix.needsUpdate = true;
+    if (doBoulders) {
+      this.boulderMesh.count = boulderCount;
+      this.boulderMesh.instanceMatrix.needsUpdate = true;
+      this._bouldersDirty = false;
+    }
     this.treeCount = highCount + lowCount;
+  }
+
+  setLowSpec(enabled) {
+    if (!enabled || this._lowSpecForced) return;
+    this._lowSpecForced = true;
+    this.lowSpec = true;
+    this.highLodDistSq = 45 * 45;
+    this.treeHighMesh.castShadow = false;
+    this.treeHighMesh.receiveShadow = false;
+    for (let i = 0; i < this.mistBands.length; i++) {
+      this.mistBands[i].mesh.visible = false;
+    }
+    this._lastInstX = 1e9;
+    this._lastInstZ = 1e9;
   }
 
   update(skierX, skierZ, force = false, elapsedTime = 0) {
     const skierChunkIdx = Math.floor(-skierZ / CHUNK_LENGTH);
     const minNeeded = skierChunkIdx - 1;
-    const maxNeeded = skierChunkIdx + (CHUNK_POOL_SIZE - 2);
+    const maxNeeded = skierChunkIdx + (this.chunkPoolSize - 2);
 
-    let chunksChanged = force || skierChunkIdx !== this.lastSkierChunkIdx;
+    const chunksChanged = force || skierChunkIdx !== this.lastSkierChunkIdx;
 
     if (chunksChanged) {
       this.lastSkierChunkIdx = skierChunkIdx;
@@ -1861,12 +2093,15 @@ export class TerrainSystem {
           this.activeChunkMap.set(i, chunk);
         }
       }
+      this._bouldersDirty = true;
     }
 
-    this._rebuildInstances(skierX, skierZ);
+    if (chunksChanged || Math.hypot(skierX - this._lastInstX, skierZ - this._lastInstZ) >= 14.0) {
+      this._rebuildInstances(skierX, skierZ, chunksChanged);
+    }
     this._updateCheckpointGates(skierZ);
     this._updateGlacierLandmarks(skierZ, elapsedTime);
-    this._updateFinishBasecamp(elapsedTime);
+    this._updateFinishBasecamp(skierZ, elapsedTime);
 
     for (const gate of this.gatePool) {
       if (!gate.group.visible) continue;
@@ -1881,14 +2116,19 @@ export class TerrainSystem {
       this.pineMat.userData.uniforms.uWlTime.value = elapsedTime;
     }
 
-    for (const band of this.mistBands) {
-      let worldZ = skierZ + band.offsetZ;
-      const swayX = Math.sin(elapsedTime * band.driftSpeed + band.seed) * 18.0;
-      const centerX = this.getCourseCenter(worldZ);
-      const worldX = centerX + band.sideOffset + swayX;
-      const groundY = this.getHeight(worldX, worldZ);
-      band.mesh.position.set(worldX, groundY + band.heightOffset, worldZ);
-      band.mesh.rotation.y = Math.sin(elapsedTime * 0.08 + band.seed) * 0.18;
+    if (!this._lowSpecForced && (chunksChanged || Math.abs(skierZ - this._lastMistZ) >= 4.0)) {
+      this._lastMistZ = skierZ;
+      for (let i = 0; i < this.mistBands.length; i++) {
+        const band = this.mistBands[i];
+        if (!band.mesh.visible) continue;
+        const worldZ = skierZ + band.offsetZ;
+        const swayX = Math.sin(elapsedTime * band.driftSpeed + band.seed) * 18.0;
+        const centerX = this.getCourseCenter(worldZ);
+        const worldX = centerX + band.sideOffset + swayX;
+        const groundY = this.getHeight(worldX, worldZ);
+        band.mesh.position.set(worldX, groundY + band.heightOffset, worldZ);
+        band.mesh.rotation.y = Math.sin(elapsedTime * 0.08 + band.seed) * 0.18;
+      }
     }
 
     const baseGround = this.getHeight(skierX, skierZ);
@@ -1927,6 +2167,10 @@ export class TerrainSystem {
 
   reset() {
     this.lastSkierChunkIdx = null;
+    this._lastInstX = 1e9;
+    this._lastInstZ = 1e9;
+    this._bouldersDirty = true;
+    this._lastMistZ = 1e9;
     this.activeChunkMap.clear();
     for (const chunk of this.chunks) {
       chunk.chunkIdx = null;
@@ -1935,6 +2179,7 @@ export class TerrainSystem {
     if (this.waterfalls) this.waterfalls.forEach((w) => { w.slotIdx = -1; });
     if (this.bridges) this.bridges.forEach((b) => { b.slotIdx = -1; });
     if (this.rockArches) this.rockArches.forEach((a) => { a.slotIdx = -1; });
+    this._positionFinishBasecamp();
     this.update(0, 0, true, 0);
   }
 }

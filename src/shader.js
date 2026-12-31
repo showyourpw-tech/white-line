@@ -735,7 +735,7 @@ export function createFabricTextures() {
  * Procedural 512x512 fine wind-rippled snow grain bump & roughness maps.
  */
 export function createSnowSurfaceTextures() {
-  const size = 512;
+  const size = 256;
   const bumpCanvas = _makeCanvas(size);
   const roughCanvas = _makeCanvas(size);
   if (!bumpCanvas || !roughCanvas) return { bumpMap: null, roughnessMap: null };
@@ -832,29 +832,42 @@ float wlNoise2(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float wlFbm(vec2 p) {
+float wlFbm2(vec2 p) {
+  float val = 0.5 * wlNoise2(p);
+  p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.04 + vec2(17.1, 31.7);
+  val += 0.25 * wlNoise2(p);
+  return val * 1.333333;
+}
+
+float wlFbm3(vec2 p) {
   float val = 0.0;
   float amp = 0.5;
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     val += amp * wlNoise2(p);
     p = rot * p * 2.04 + vec2(17.1, 31.7);
     amp *= 0.5;
   }
-  return val;
+  return val * 1.142857;
+}
+
+float wlFbm(vec2 p) {
+  return wlFbm3(p);
 }
 `;
 
 /**
- * Custom inverted Sky Dome (radius 3600, well inside camera.far 4500)
+ * Custom inverted Sky Dome (Early-Z depth-tested skybox rendered after opaque geometry)
  * Balanced golden-hour horizon -> crisp alpine blue zenith without white blowout.
  */
-export function createSkyDome() {
-  const geo = new THREE.SphereGeometry(3600, 48, 32);
+export function createSkyDome(isLowSpec = false) {
+  const geo = new THREE.SphereGeometry(3600, isLowSpec ? 28 : 40, isLowSpec ? 18 : 24);
+  const lowSpecDefine = isLowSpec ? '#define WL_LOW_SPEC\n' : '';
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
     fog: false,
     uniforms: {
       uSunDir: { value: SUN_DIR.clone() },
@@ -873,10 +886,12 @@ export function createSkyDome() {
       void main() {
         vDir = normalize(position);
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
+        vec4 clipPos = projectionMatrix * mvPosition;
+        gl_Position = clipPos.xyww;
       }
     `,
     fragmentShader: /* glsl */ `
+      ${lowSpecDefine}
       uniform vec3 uSunDir;
       uniform vec3 uZenith;
       uniform vec3 uMid;
@@ -921,9 +936,13 @@ export function createSkyDome() {
         if (d.y > 0.03) {
           vec2 cloudUv = d.xz / (d.y + 0.19) * 1.35;
           cloudUv += vec2(uTime * 0.0035, -uTime * 0.0012);
-          float c1 = wlFbm(cloudUv * vec2(1.0, 2.0));
-          float c2 = wlFbm(cloudUv * 2.5 + vec2(4.2, 8.7));
-          float cloud = smoothstep(0.49, 0.80, c1 * 0.72 + c2 * 0.28);
+          float c1 = wlFbm2(cloudUv * vec2(1.0, 2.0));
+          #ifdef WL_LOW_SPEC
+            float cloud = smoothstep(0.49, 0.80, c1);
+          #else
+            float c2 = wlNoise2(cloudUv * 2.5 + vec2(4.2, 8.7));
+            float cloud = smoothstep(0.49, 0.80, c1 * 0.72 + c2 * 0.28);
+          #endif
           float cloudFade = smoothstep(0.03, 0.20, d.y) * smoothstep(0.92, 0.28, d.y);
           vec3 cloudCol = mix(vec3(0.94, 0.80, 0.68), uSunCore, pow(sunCos, 2.6) * 0.72);
           col = mix(col, cloudCol, cloud * cloudFade * 0.44 * nightFade);
@@ -934,10 +953,15 @@ export function createSkyDome() {
           vec2 skyUv = d.xz / (d.y + 0.35);
           float starFade = smoothstep(0.02, 0.22, d.y);
           float s1 = wlStarLayer(skyUv * 38.0, 0.90, 0.14);
-          float s2 = wlStarLayer(skyUv * 74.0 + vec2(11.3, 5.7), 0.915, 0.16);
+          #ifdef WL_LOW_SPEC
+            float stars = s1 * 0.95;
+          #else
+            float s2 = wlStarLayer(skyUv * 74.0 + vec2(11.3, 5.7), 0.915, 0.16);
+            float stars = s1 * 0.95 + s2 * 0.68;
+          #endif
           float sHue = wlHash21(floor(skyUv * 38.0) + vec2(2.7, 8.4));
           vec3 starCol = mix(vec3(0.76, 0.92, 1.0), vec3(1.0, 0.93, 0.78), sHue);
-          col += starCol * (s1 * 0.95 + s2 * 0.68) * starFade * uStarIntensity;
+          col += starCol * stars * starFade * uStarIntensity;
         }
 
         // Procedural Aurora Borealis Curtain Ribbons for Stage 3 TWILIGHT SUMMIT
@@ -947,7 +971,7 @@ export function createSkyDome() {
 
           // Ribbon 1: broad emerald-cyan-violet curtain across northern/downhill sky
           float wave1 = sin(az * 2.6 + uTime * 0.24) * 0.085 + sin(az * 5.1 - uTime * 0.16) * 0.045;
-          float n1 = wlFbm(vec2(az * 2.4 + uTime * 0.05, h * 3.0 - uTime * 0.03));
+          float n1 = wlFbm2(vec2(az * 2.4 + uTime * 0.05, h * 3.0 - uTime * 0.03));
           float ray1 = 0.52 + 0.48 * sin(az * 18.0 + n1 * 7.0 + uTime * 0.45);
           float vDist1 = h - (0.24 + wave1 + (n1 - 0.5) * 0.10);
           float curtain1 = exp(-pow(max(vDist1, -vDist1 * 3.2) * 8.2, 2.0)) * smoothstep(-0.08, 0.05, vDist1);
@@ -955,17 +979,20 @@ export function createSkyDome() {
           vec3 aCol1 = mix(vec3(0.16, 0.95, 0.68), vec3(0.22, 0.80, 1.0), smoothstep(0.0, 0.55, grad1));
           aCol1 = mix(aCol1, vec3(0.68, 0.34, 0.96), smoothstep(0.45, 1.0, grad1));
 
-          // Ribbon 2: secondary sweeping veil higher and offset
-          float wave2 = cos(az * 2.1 - uTime * 0.19) * 0.095 + sin(az * 4.3 + uTime * 0.22) * 0.04;
-          float n2 = wlFbm(vec2(az * 3.1 - uTime * 0.04, h * 2.6 + 4.3));
-          float ray2 = 0.5 + 0.5 * cos(az * 14.0 - n2 * 6.0 - uTime * 0.38);
-          float vDist2 = h - (0.37 + wave2 + (n2 - 0.5) * 0.12);
-          float curtain2 = exp(-pow(max(vDist2, -vDist2 * 3.0) * 7.5, 2.0)) * smoothstep(-0.09, 0.06, vDist2);
-          float grad2 = clamp(vDist2 * 4.0 + 0.3, 0.0, 1.0);
-          vec3 aCol2 = mix(vec3(0.20, 0.90, 0.78), vec3(0.68, 0.34, 0.96), smoothstep(0.2, 0.95, grad2));
+          vec3 aurora = aCol1 * curtain1 * ray1 * 0.92;
+          #ifndef WL_LOW_SPEC
+            // Ribbon 2: secondary sweeping veil higher and offset
+            float wave2 = cos(az * 2.1 - uTime * 0.19) * 0.095 + sin(az * 4.3 + uTime * 0.22) * 0.04;
+            float n2 = wlFbm2(vec2(az * 3.1 - uTime * 0.04, h * 2.6 + 4.3));
+            float ray2 = 0.5 + 0.5 * cos(az * 14.0 - n2 * 6.0 - uTime * 0.38);
+            float vDist2 = h - (0.37 + wave2 + (n2 - 0.5) * 0.12);
+            float curtain2 = exp(-pow(max(vDist2, -vDist2 * 3.0) * 7.5, 2.0)) * smoothstep(-0.09, 0.06, vDist2);
+            float grad2 = clamp(vDist2 * 4.0 + 0.3, 0.0, 1.0);
+            vec3 aCol2 = mix(vec3(0.20, 0.90, 0.78), vec3(0.68, 0.34, 0.96), smoothstep(0.2, 0.95, grad2));
+            aurora += aCol2 * curtain2 * ray2 * 0.68;
+          #endif
 
           float facing = smoothstep(-0.85, 0.35, -d.z); // Strongest across downhill skyline
-          vec3 aurora = (aCol1 * curtain1 * ray1 * 0.92 + aCol2 * curtain2 * ray2 * 0.68);
           col += aurora * bandMask * (0.45 + 0.55 * facing) * uAuroraIntensity;
         }
 
@@ -988,7 +1015,7 @@ export function createSkyDome() {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -100;
+  mesh.renderOrder = 100;
   return mesh;
 }
 
@@ -998,16 +1025,20 @@ export function createSkyDome() {
  *  - Rugged stratified alpine granite rock exposed on steep crags
  *  - Strictly soft circular snow sparkle highlights (zero square speckles)
  */
-export function createTerrainMaterial() {
-  const snowTex = createSnowSurfaceTextures();
+export function createTerrainMaterial(isLowSpec = false) {
+  const snowTex = isLowSpec ? { bumpMap: null, roughnessMap: null } : createSnowSurfaceTextures();
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.68,
-    metalness: 0.02,
-    bumpMap: snowTex.bumpMap || undefined,
-    bumpScale: 0.14,
-    roughnessMap: snowTex.roughnessMap || undefined
+    metalness: 0.02
   });
+  if (snowTex.bumpMap) {
+    mat.bumpMap = snowTex.bumpMap;
+    mat.bumpScale = 0.14;
+  }
+  if (snowTex.roughnessMap) {
+    mat.roughnessMap = snowTex.roughnessMap;
+  }
 
   const uniforms = {
     uWlSunDir: { value: SUN_DIR.clone() },
@@ -1018,8 +1049,10 @@ export function createTerrainMaterial() {
     uWlTime: { value: 0 }
   };
 
+  const lowSpecDefine = isLowSpec ? '#define WL_LOW_SPEC\n' : '';
   mat.userData.uniforms = uniforms;
-  mat.customProgramCacheKey = () => 'whiteline-alpine-terrain-v5';
+  mat.customProgramCacheKey = () =>
+    isLowSpec ? 'whiteline-alpine-terrain-v6-low' : 'whiteline-alpine-terrain-v6-high';
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWlSunDir = uniforms.uWlSunDir;
@@ -1055,6 +1088,7 @@ export function createTerrainMaterial() {
       .replace(
         '#include <common>',
         /* glsl */ `
+        ${lowSpecDefine}
         #include <common>
         uniform vec3 uWlSunDir;
         uniform vec3 uWlSunColor;
@@ -1075,45 +1109,61 @@ export function createTerrainMaterial() {
         vec3 wlN = normalize(vWlWorldNormal);
         vec2 wlXZ = vWlWorldPos.xz;
 
-        float wlMacro = wlFbm(wlXZ * 0.022);
-        float wlDetail = wlFbm(wlXZ * 0.14 + vec2(3.7, 9.2));
-        float wlSastrugi = wlNoise2(vec2(wlXZ.x * 0.30 + wlXZ.y * 0.08, wlXZ.y * 0.10));
-        float wlSastrugiFine = wlNoise2(vec2(wlXZ.x * 0.85 + wlXZ.y * 0.16, wlXZ.y * 0.22));
+        float wlMacro = wlFbm2(wlXZ * 0.022);
+        float wlDetail = wlFbm2(wlXZ * 0.14 + vec2(3.7, 9.2));
 
         // Slope mask: steep FBM crags reveal dark alpine granite; gentle/mid slopes hold sculpted powder snow
         float wlSlope = wlN.y + (wlMacro - 0.5) * 0.16 + (wlDetail - 0.5) * 0.08;
         float wlSnowMask = smoothstep(0.60, 0.77, wlSlope);
+        float wlCr1 = 0.0;
 
-        // Rugged stratified alpine granite
-        float wlStrata = wlNoise2(vec2(vWlWorldPos.y * 0.45 + wlMacro * 3.1, (wlXZ.x + wlXZ.y) * 0.065));
-        float wlCrack = wlFbm(wlXZ * 0.32 + vec2(vWlWorldPos.y * 0.25, 1.4));
-        vec3 wlRockDark = vec3(0.15, 0.175, 0.215);
-        vec3 wlRockMid = vec3(0.32, 0.355, 0.41);
-        vec3 wlRock = mix(wlRockDark, wlRockMid, wlStrata * 0.65 + wlCrack * 0.35);
-        float wlLedge = smoothstep(0.48, 0.61, wlN.y + wlDetail * 0.12);
-        wlRock = mix(wlRock, uWlSnowLit * 0.88, wlLedge * 0.46);
+        vec3 wlBaseCol = vec3(0.0);
 
-        // Preset-driven snow lit/cool palette
-        float wlSunFacing = clamp(dot(wlN, uWlSunDir), 0.0, 1.0);
-        float wlSastrugiShade = mix(0.88, 1.03, wlSastrugi * 0.65 + wlSastrugiFine * 0.35);
-        vec3 wlSnow = mix(uWlSnowCool, uWlSnowLit, smoothstep(0.0, 0.68, wlSunFacing + (wlSastrugi - 0.5) * 0.28));
-        wlSnow *= wlSastrugiShade;
+        // Rugged stratified alpine granite (skipped on pure snow pixels)
+        if (wlSnowMask < 0.99) {
+          float wlStrata = wlNoise2(vec2(vWlWorldPos.y * 0.45 + wlMacro * 3.1, (wlXZ.x + wlXZ.y) * 0.065));
+          float wlCrack = wlFbm2(wlXZ * 0.32 + vec2(vWlWorldPos.y * 0.25, 1.4));
+          vec3 wlRockDark = vec3(0.15, 0.175, 0.215);
+          vec3 wlRockMid = vec3(0.32, 0.355, 0.41);
+          vec3 wlRock = mix(wlRockDark, wlRockMid, wlStrata * 0.65 + wlCrack * 0.35);
+          float wlLedge = smoothstep(0.48, 0.61, wlN.y + wlDetail * 0.12);
+          wlRock = mix(wlRock, uWlSnowLit * 0.88, wlLedge * 0.46);
+          wlBaseCol = wlRock;
+        }
 
-        vec3 wlBaseCol = mix(wlRock, wlSnow, wlSnowMask);
+        // Preset-driven snow lit/cool palette (skipped on pure rock pixels)
+        if (wlSnowMask > 0.01) {
+          float wlSastrugi = wlNoise2(vec2(wlXZ.x * 0.30 + wlXZ.y * 0.08, wlXZ.y * 0.10));
+          #ifdef WL_LOW_SPEC
+            float wlSastrugiMix = wlSastrugi;
+          #else
+            float wlSastrugiFine = wlNoise2(vec2(wlXZ.x * 0.85 + wlXZ.y * 0.16, wlXZ.y * 0.22));
+            float wlSastrugiMix = wlSastrugi * 0.65 + wlSastrugiFine * 0.35;
+          #endif
+          float wlSunFacing = clamp(dot(wlN, uWlSunDir), 0.0, 1.0);
+          float wlSastrugiShade = mix(0.88, 1.03, wlSastrugiMix);
+          vec3 wlSnow = mix(uWlSnowCool, uWlSnowLit, smoothstep(0.0, 0.68, wlSunFacing + (wlSastrugi - 0.5) * 0.28));
+          wlSnow *= wlSastrugiShade;
+          wlBaseCol = mix(wlBaseCol, wlSnow, wlSnowMask);
+        }
 
         // Glacial Turquoise Ice River & Ice Chute fracture veins
         float wlIceM = clamp(vWlIceMask, 0.0, 1.0);
         if (wlIceM > 0.01) {
-          float wlIceDepth = wlFbm(wlXZ * 0.045 + vec2(2.1, -1.7));
+          float wlIceDepth = wlNoise2(wlXZ * 0.045 + vec2(2.1, -1.7));
           vec3 wlIceDeep = vec3(0.04, 0.42, 0.56);
           vec3 wlIceCyan = vec3(0.14, 0.78, 0.90);
           vec3 wlIceEdge = vec3(0.76, 0.95, 0.99);
           vec3 wlIce = mix(wlIceDeep, wlIceCyan, smoothstep(0.22, 0.82, wlIceDepth * 0.75 + wlDetail * 0.25));
 
-          // Dual-octave crisp glacial pressure fracture cracks
-          float wlCr1 = pow(1.0 - abs(wlFbm(wlXZ * 0.12 + vec2(7.3, 3.1)) * 2.0 - 1.0), 10.0);
-          float wlCr2 = pow(1.0 - abs(wlFbm(wlXZ * 0.29 - vec2(4.2, 8.8)) * 2.0 - 1.0), 11.0);
-          float wlVeins = clamp(wlCr1 * 1.1 + wlCr2 * 0.75, 0.0, 1.0);
+          // Crisp glacial pressure fracture cracks (reused in emissive chunk)
+          wlCr1 = pow(1.0 - abs(wlFbm2(wlXZ * 0.12 + vec2(7.3, 3.1)) * 2.0 - 1.0), 10.0);
+          #ifdef WL_LOW_SPEC
+            float wlVeins = clamp(wlCr1 * 1.1, 0.0, 1.0);
+          #else
+            float wlCr2 = pow(1.0 - abs(wlNoise2(wlXZ * 0.29 - vec2(4.2, 8.8)) * 2.0 - 1.0), 11.0);
+            float wlVeins = clamp(wlCr1 * 1.1 + wlCr2 * 0.75, 0.0, 1.0);
+          #endif
           wlIce = mix(wlIce, vec3(0.84, 0.98, 1.0), wlVeins * 0.85);
 
           // Frosted snow-ice bank transition
@@ -1130,9 +1180,7 @@ export function createTerrainMaterial() {
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        float wlRoughSlope = normalize(vWlWorldNormal).y + (wlFbm(vWlWorldPos.xz * 0.022) - 0.5) * 0.14;
-        float wlRoughSnow = smoothstep(0.60, 0.77, wlRoughSlope);
-        float wlBaseRough = mix(0.92, clamp(roughnessFactor * 0.88, 0.48, 0.78), wlRoughSnow);
+        float wlBaseRough = mix(0.92, clamp(roughnessFactor * 0.88, 0.48, 0.78), wlSnowMask);
         roughnessFactor = mix(wlBaseRough, 0.11, smoothstep(0.08, 0.55, vWlIceMask));
         `
       )
@@ -1140,48 +1188,46 @@ export function createTerrainMaterial() {
         '#include <emissivemap_fragment>',
         /* glsl */ `
         #include <emissivemap_fragment>
-        vec3 wlEN = normalize(vWlWorldNormal);
         vec3 wlViewDir = normalize(cameraPosition - vWlWorldPos);
-        float wlEBaseSlope = wlEN.y + (wlFbm(vWlWorldPos.xz * 0.022) - 0.5) * 0.15;
-        float wlESnowMask = smoothstep(0.58, 0.76, wlEBaseSlope);
-        float wlESun = max(dot(wlEN, uWlSunDir), 0.0);
+        float wlESun = max(dot(wlN, uWlSunDir), 0.0);
         float wlIceEm = smoothstep(0.05, 0.45, vWlIceMask);
 
         // Restrained cool glacier-blue shadow fill so cast shadows stay crisp & dark-blue-grey
-        float wlBackFace = 1.0 - smoothstep(-0.15, 0.45, dot(wlEN, uWlSunDir));
-        totalEmissiveRadiance += uWlShadowBlue * wlBackFace * wlESnowMask * (1.0 - wlIceEm) * 0.08;
+        float wlBackFace = 1.0 - smoothstep(-0.15, 0.45, dot(wlN, uWlSunDir));
+        totalEmissiveRadiance += uWlShadowBlue * wlBackFace * wlSnowMask * (1.0 - wlIceEm) * 0.08;
 
         // Subtle warm golden-hour rim sheen (preventing white blowout)
-        float wlFresnel = pow(1.0 - max(dot(wlEN, wlViewDir), 0.0), 3.0);
+        float wlFresnel = pow(1.0 - max(dot(wlN, wlViewDir), 0.0), 3.0);
         float wlBackSun = pow(max(dot(-wlViewDir, uWlSunDir), 0.0), 2.5);
-        totalEmissiveRadiance += uWlSunColor * wlFresnel * (0.16 + wlBackSun * 0.48) * wlESnowMask * (1.0 - wlIceEm * 0.5) * 0.14;
+        totalEmissiveRadiance += uWlSunColor * wlFresnel * (0.16 + wlBackSun * 0.48) * wlSnowMask * (1.0 - wlIceEm * 0.5) * 0.14;
 
-        // Glossy glacial ice Fresnel golden sun reflection + subsurface cyan crack glow
+        // Glossy glacial ice Fresnel golden sun reflection + subsurface cyan crack glow (reuses wlCr1)
         if (wlIceEm > 0.01) {
-          float wlCrGlow = pow(1.0 - abs(wlFbm(vWlWorldPos.xz * 0.12 + vec2(7.3, 3.1)) * 2.0 - 1.0), 8.0);
           vec3 wlIceHalf = normalize(uWlSunDir + wlViewDir);
-          float wlIceSpec = pow(max(dot(wlEN, wlIceHalf), 0.0), 42.0);
-          totalEmissiveRadiance += vec3(0.08, 0.62, 0.78) * (0.14 + wlCrGlow * 0.30) * wlIceEm;
+          float wlIceSpec = pow(max(dot(wlN, wlIceHalf), 0.0), 42.0);
+          totalEmissiveRadiance += vec3(0.08, 0.62, 0.78) * (0.14 + wlCr1 * 0.30) * wlIceEm;
           totalEmissiveRadiance += uWlSunColor * (wlFresnel * 0.45 + wlIceSpec * 0.65) * wlIceEm * 0.55;
         }
 
-        // Dual-scale soft circular snow micro-sparkle highlights (zero square speckles)
         float wlDist = length(cameraPosition - vWlWorldPos);
-        float wlSparkFade = 1.0 - smoothstep(14.0, 105.0, wlDist);
-        if (wlSparkFade > 0.01 && wlESnowMask > 0.35 && wlIceEm < 0.7) {
-          vec2 wlScaled = vWlWorldPos.xz * 16.0;
-          vec2 wlCell = floor(wlScaled);
-          float wlH1 = wlHash21(wlCell);
-          float wlH2 = wlHash21(wlCell + vec2(37.2, 11.9));
-          vec2 wlJitter = vec2(wlH1 - 0.5, wlH2 - 0.5) * 0.42;
-          vec2 wlLocal = fract(wlScaled) - 0.5 - wlJitter;
-          float wlDotShape = smoothstep(0.22, 0.0, length(wlLocal));
-          vec3 wlMicroN = normalize(wlEN + vec3((wlH1 - 0.5) * 0.60, 0.0, (wlH2 - 0.5) * 0.60));
-          vec3 wlHalf = normalize(uWlSunDir + wlViewDir);
-          float wlSpec = pow(max(dot(wlMicroN, wlHalf), 0.0), 84.0);
-          float wlSpark = smoothstep(0.55, 0.96, wlSpec) * step(0.68, wlH1) * wlDotShape;
-          totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * wlSpark * wlSparkFade * wlESnowMask * (1.0 - wlIceEm) * (0.42 + wlESun * 0.78);
-        }
+        #ifndef WL_LOW_SPEC
+          // Soft circular snow micro-sparkle highlights (desktop only, tightened range)
+          float wlSparkFade = 1.0 - smoothstep(14.0, 72.0, wlDist);
+          if (wlSparkFade > 0.01 && wlSnowMask > 0.35 && wlIceEm < 0.7) {
+            vec2 wlScaled = vWlWorldPos.xz * 16.0;
+            vec2 wlCell = floor(wlScaled);
+            float wlH1 = wlHash21(wlCell);
+            float wlH2 = wlHash21(wlCell + vec2(37.2, 11.9));
+            vec2 wlJitter = vec2(wlH1 - 0.5, wlH2 - 0.5) * 0.42;
+            vec2 wlLocal = fract(wlScaled) - 0.5 - wlJitter;
+            float wlDotShape = smoothstep(0.22, 0.0, length(wlLocal));
+            vec3 wlMicroN = normalize(wlN + vec3((wlH1 - 0.5) * 0.60, 0.0, (wlH2 - 0.5) * 0.60));
+            vec3 wlHalf = normalize(uWlSunDir + wlViewDir);
+            float wlSpec = pow(max(dot(wlMicroN, wlHalf), 0.0), 84.0);
+            float wlSpark = smoothstep(0.55, 0.96, wlSpec) * step(0.68, wlH1) * wlDotShape;
+            totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * wlSpark * wlSparkFade * wlSnowMask * (1.0 - wlIceEm) * (0.42 + wlESun * 0.78);
+          }
+        #endif
 
         // Lightweight distance-based atmospheric haze tint (sunlit warm vs cool shadow air)
         float wlAerial = smoothstep(110.0, 520.0, wlDist) * 0.14;
@@ -1335,7 +1381,7 @@ export function createMistMaterial() {
       void main() {
         vec2 p = vUv - 0.5;
         float radial = smoothstep(0.50, 0.14, length(p * vec2(1.0, 1.35)));
-        float n = wlFbm(vUv * vec2(3.6, 2.0) + vec2(uTime * 0.028, 0.0));
+        float n = wlFbm2(vUv * vec2(3.6, 2.0) + vec2(uTime * 0.028, 0.0));
         float alpha = radial * smoothstep(0.30, 0.78, n) * 0.28;
         alpha *= smoothstep(18.0, 95.0, vDist);
         if (alpha < 0.005) discard;
@@ -1429,7 +1475,7 @@ export function createSnowParticleMaterial() {
         vIce = aIce;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         float dist = max(-mvPosition.z, 1.0);
-        gl_PointSize = clamp(aSize * (uScale / dist), 1.5, 112.0);
+        gl_PointSize = clamp(aSize * (uScale / dist), 1.5, 76.0);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -1495,7 +1541,7 @@ export function createWaterfallMaterial() {
         float botFade = smoothstep(0.0, 0.14, vUv.y);
 
         // Cascading vertical aerated water ribbons & frozen side ice edges
-        float flow1 = wlFbm(vec2(vUv.x * 7.5, vUv.y * 5.0 + uTime * 1.45));
+        float flow1 = wlFbm2(vec2(vUv.x * 7.5, vUv.y * 5.0 + uTime * 1.45));
         float flow2 = wlNoise2(vec2(vUv.x * 16.0, vUv.y * 9.0 + uTime * 2.65));
         float stream = smoothstep(0.24, 0.82, flow1 * 0.65 + flow2 * 0.35);
 

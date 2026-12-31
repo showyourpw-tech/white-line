@@ -486,8 +486,10 @@ export class SkierModel {
     this._time = 0;
     this._upVec = new THREE.Vector3(0, 1, 0);
     this._fwdVec = new THREE.Vector3();
+    this._negFwdVec = new THREE.Vector3();
     this._rightVec = new THREE.Vector3();
     this._lookMat = new THREE.Matrix4();
+    this._targetQuat = new THREE.Quaternion();
   }
 
   attachFpvRigToCamera(camera) {
@@ -542,13 +544,14 @@ export class SkierModel {
       this._fwdVec.set(0, 0, -1);
     }
     this._rightVec.crossVectors(this._fwdVec, targetNormal).normalize();
-    this._lookMat.makeBasis(this._rightVec, targetNormal, this._fwdVec.clone().negate());
+    this._negFwdVec.copy(this._fwdVec).negate();
+    this._lookMat.makeBasis(this._rightVec, targetNormal, this._negFwdVec);
 
-    const targetQuat = new THREE.Quaternion().setFromRotationMatrix(this._lookMat);
+    this._targetQuat.setFromRotationMatrix(this._lookMat);
     if (state.grounded) {
-      this.group.quaternion.slerp(targetQuat, 1 - Math.exp(-14 * dt));
+      this.group.quaternion.slerp(this._targetQuat, 1 - Math.exp(-14 * dt));
     } else {
-      this.group.quaternion.slerp(targetQuat, 1 - Math.exp(-3.2 * dt));
+      this.group.quaternion.slerp(this._targetQuat, 1 - Math.exp(-3.2 * dt));
     }
 
     // Smooth pose blends

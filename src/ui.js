@@ -172,6 +172,23 @@ export class UIController {
     this._lastScore = -1;
     this._lastBearDist = -1;
     this._lastGoalLabel = '';
+    this._lastGoalProg = '';
+    this._lastBoostGauge = '';
+    this._lastBoostActive = false;
+    this._lastComboActive = false;
+    this._lastComboPct = '';
+    this._lastBearShown = false;
+    this._lastBearDanger = false;
+    this._lastDangerStr = '';
+    this._lastGoggleActive = false;
+    this._speedLinesCleared = true;
+    this._lastTutStep = -1;
+    this._lastTutSpeed = -1;
+    this._lastTutProg = '';
+    this._lastTutChecking = null;
+    this._lastTutComplete = null;
+    this._lastTutAutoSec = -1;
+    this._lastTutCheckText = null;
     this._lastActiveMode = 'TITLE';
     this._activeStageCode = 'S1';
     this._activeStagePb = null;
@@ -789,68 +806,86 @@ export class UIController {
       autoSec = 3,
       checkText = null
     } = args;
-    this._lastTutorialArgs = { stepIndex, progress, speedKmh, checking, complete, autoSec, checkText };
-    this._tutorialComplete = Boolean(complete);
+    this._lastTutorialArgs = args;
+    const isComplete = Boolean(complete);
+    const isChecking = Boolean(checking);
+    const completeChanged = this._lastTutComplete !== isComplete;
+    this._tutorialComplete = isComplete;
 
     const clampedStep = Math.max(0, Math.min(4, stepIndex));
     const stepNum = clampedStep + 1;
     const isMobile = this.isMobileViewport();
+    const speedInt = Math.round(speedKmh);
+    const autoSecInt = Math.max(1, Math.ceil(autoSec));
+    const pct = isChecking || isComplete ? 1 : Math.max(0, Math.min(1, progress));
+    const progStr = pct.toFixed(3);
+    const stepChanged = this._lastTutStep !== clampedStep || this._lastTutChecking !== isChecking || completeChanged;
 
-    if (this.tutStepPill) {
-      this.tutStepPill.classList.toggle('hidden', Boolean(complete));
-      this.tutStepPill.classList.toggle('check', Boolean(checking && !complete));
-    }
-    if (this.tutStepNum) {
-      this.tutStepNum.textContent = `${stepNum}/5`;
-    }
-    if (this.tutDots) {
-      this.tutDots.forEach((dot, idx) => {
-        dot.classList.toggle('done', idx < clampedStep || Boolean(complete) || (checking && idx === clampedStep));
-        dot.classList.toggle('active', !complete && !checking && idx === clampedStep);
-      });
-    }
-    if (this.tutSpeed) {
-      this.tutSpeed.textContent = `${Math.round(speedKmh)} KM/H`;
-    }
-    if (this.tutStepTitle) {
-      this.tutStepTitle.textContent = t(this.lang, `tut.step${stepNum}.title`);
-    }
-    if (this.tutCheckBadge) {
-      this.tutCheckBadge.textContent = checkText || t(this.lang, 'tut.check');
-    }
-    if (this.tutStepDesc) {
-      this.tutStepDesc.textContent = t(
-        this.lang,
-        `tut.step${stepNum}.${isMobile ? 'mobile' : 'pc'}`
-      );
-    }
-    if (this.tutProgressFill) {
-      const pct = checking || complete ? 1 : Math.max(0, Math.min(1, progress));
-      this.tutProgressFill.style.transform = `scaleX(${pct.toFixed(3)})`;
-    }
-    if (this.tutCompleteCard) {
-      this.tutCompleteCard.classList.toggle('visible', Boolean(complete));
-    }
-    if (this.tutAutoText && complete) {
-      this.tutAutoText.textContent = t(this.lang, 'tut.autoStart', {
-        sec: Math.max(1, Math.ceil(autoSec))
-      });
-    }
-
-    if (this.btnTuck) {
-      this.btnTuck.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 1);
-    }
-    if (this.btnSlide) {
-      this.btnSlide.classList.toggle('tut-highlight', !complete && !checking && clampedStep === 2);
-    }
-    if (this.btnJump) {
-      this.btnJump.classList.toggle(
-        'tut-highlight',
-        !complete && !checking && (clampedStep === 3 || clampedStep === 4)
-      );
+    if (stepChanged) {
+      if (this.tutStepPill) {
+        this.tutStepPill.classList.toggle('hidden', isComplete);
+        this.tutStepPill.classList.toggle('check', isChecking && !isComplete);
+      }
+      if (this.tutStepNum) {
+        this.tutStepNum.textContent = `${stepNum}/5`;
+      }
+      if (this.tutDots) {
+        for (let idx = 0; idx < this.tutDots.length; idx++) {
+          const dot = this.tutDots[idx];
+          dot.classList.toggle('done', idx < clampedStep || isComplete || (isChecking && idx === clampedStep));
+          dot.classList.toggle('active', !isComplete && !isChecking && idx === clampedStep);
+        }
+      }
+      if (this.tutStepTitle) {
+        this.tutStepTitle.textContent = t(this.lang, `tut.step${stepNum}.title`);
+      }
+      if (this.tutStepDesc) {
+        this.tutStepDesc.textContent = t(
+          this.lang,
+          `tut.step${stepNum}.${isMobile ? 'mobile' : 'pc'}`
+        );
+      }
+      if (this.tutCompleteCard) {
+        this.tutCompleteCard.classList.toggle('visible', isComplete);
+      }
+      if (this.btnTuck) {
+        this.btnTuck.classList.toggle('tut-highlight', !isComplete && !isChecking && clampedStep === 1);
+      }
+      if (this.btnSlide) {
+        this.btnSlide.classList.toggle('tut-highlight', !isComplete && !isChecking && clampedStep === 2);
+      }
+      if (this.btnJump) {
+        this.btnJump.classList.toggle(
+          'tut-highlight',
+          !isComplete && !isChecking && (clampedStep === 3 || clampedStep === 4)
+        );
+      }
+      this._lastTutStep = clampedStep;
+      this._lastTutChecking = isChecking;
+      this._lastTutComplete = isComplete;
     }
 
-    this.syncMobileControlsVisibility();
+    if (this.tutSpeed && speedInt !== this._lastTutSpeed) {
+      this._lastTutSpeed = speedInt;
+      this.tutSpeed.textContent = `${speedInt} KM/H`;
+    }
+    const nextCheckText = checkText || t(this.lang, 'tut.check');
+    if (this.tutCheckBadge && nextCheckText !== this._lastTutCheckText) {
+      this._lastTutCheckText = nextCheckText;
+      this.tutCheckBadge.textContent = nextCheckText;
+    }
+    if (this.tutProgressFill && progStr !== this._lastTutProg) {
+      this._lastTutProg = progStr;
+      this.tutProgressFill.style.transform = `scaleX(${progStr})`;
+    }
+    if (this.tutAutoText && isComplete && autoSecInt !== this._lastTutAutoSec) {
+      this._lastTutAutoSec = autoSecInt;
+      this.tutAutoText.textContent = t(this.lang, 'tut.autoStart', { sec: autoSecInt });
+    }
+
+    if (completeChanged) {
+      this.syncMobileControlsVisibility();
+    }
   }
 
   syncMobileControlsVisibility() {
@@ -912,6 +947,13 @@ export class UIController {
       this.tutorialHud.setAttribute('aria-hidden', inTut ? 'false' : 'true');
       if (!inTut) {
         this._tutorialComplete = false;
+        this._lastTutStep = -1;
+        this._lastTutChecking = null;
+        this._lastTutComplete = null;
+        this._lastTutCheckText = null;
+        this._lastTutAutoSec = -1;
+        this._lastTutProg = '';
+        this._lastTutSpeed = -1;
         this.tutCompleteCard?.classList.remove('visible');
         this.tutStepPill?.classList.remove('hidden', 'check');
         [this.btnTuck, this.btnSlide, this.btnJump].forEach((btn) => {
@@ -923,6 +965,13 @@ export class UIController {
     if (mode !== 'PLAYING') {
       clearTimeout(this._runHintTimer);
       this._runHintDismissArmed = false;
+      this._lastGoggleActive = false;
+      this._speedLinesCleared = true;
+      this._lastBearShown = false;
+      this._lastBearDanger = false;
+      this._lastDangerStr = '0';
+      this._lastComboActive = false;
+      this._lastBoostActive = false;
       if (this.runHint) this.runHint.classList.remove('visible');
       if (this.stageIntroBanner) this.stageIntroBanner.classList.remove('show');
       this.goggleOverlay.classList.remove('active');
@@ -958,6 +1007,9 @@ export class UIController {
     this.setAllUnlock(this._allUnlockOn);
     this.setGameMode(this._gameMode);
     this.setPresetName(this._activeBiomeName);
+    this._lastTutStep = -1;
+    this._lastTutCheckText = null;
+    this._lastTutAutoSec = -1;
     if (this._lastActiveMode === 'TUTORIAL' && this._lastTutorialArgs) {
       this.updateTutorialHUD(this._lastTutorialArgs);
     }
@@ -1201,17 +1253,26 @@ export class UIController {
     if (!ctx) return;
     const w = this._speedW;
     const h = this._speedH;
+    if (intensity <= 0.02) {
+      if (!this._speedLinesCleared) {
+        ctx.clearRect(0, 0, w, h);
+        this._speedLinesCleared = true;
+      }
+      return;
+    }
+
     ctx.clearRect(0, 0, w, h);
-    if (intensity <= 0.02) return;
+    this._speedLinesCleared = false;
 
     this._speedLinesPhase += 0.035 + intensity * 0.055;
     const cx = w * 0.5;
     const cy = h * 0.5;
     const maxR = Math.hypot(cx, cy);
+    const step = this.isMobileViewport() ? 2 : 1;
 
     ctx.save();
     ctx.lineCap = 'round';
-    for (let i = 0; i < this._speedSpokes.length; i++) {
+    for (let i = 0; i < this._speedSpokes.length; i += step) {
       const s = this._speedSpokes[i];
       const slide = (this._speedLinesPhase * s.speed + s.phase) % 1;
       const r0 = maxR * (s.inner + slide * 0.14);
@@ -1233,7 +1294,11 @@ export class UIController {
 
   updateHUD(state, cameraMode, bearState = null) {
     const isPlaying = this._lastActiveMode === 'PLAYING';
-    this.goggleOverlay.classList.toggle('active', isPlaying && cameraMode === 'FPV');
+    const goggleOn = isPlaying && cameraMode === 'FPV';
+    if (goggleOn !== this._lastGoggleActive) {
+      this._lastGoggleActive = goggleOn;
+      this.goggleOverlay.classList.toggle('active', goggleOn);
+    }
 
     const speedInt = Math.round(state.speedKmh);
     if (speedInt !== this._lastSpeed) {
@@ -1259,7 +1324,11 @@ export class UIController {
       const prog = state.endlessMode
         ? ((state.distance % 2000) / 2000)
         : Math.max(0, Math.min(1, state.distance / 2000));
-      this.hudGoalFill.style.transform = `scaleX(${prog.toFixed(3)})`;
+      const progStr = prog.toFixed(3);
+      if (progStr !== this._lastGoalProg) {
+        this._lastGoalProg = progStr;
+        this.hudGoalFill.style.transform = `scaleX(${progStr})`;
+      }
     }
 
     const stageBestDist = this._activeStagePb?.bestDistance ?? state.pb.bestDistance;
@@ -1287,24 +1356,33 @@ export class UIController {
     }
 
     const showCombo = state.combo > 1 && state.comboTimer > 0;
-    this.hudComboWrap.classList.toggle('active', showCombo);
+    if (showCombo !== this._lastComboActive) {
+      this._lastComboActive = showCombo;
+      this.hudComboWrap.classList.toggle('active', showCombo);
+    }
     if (state.combo !== this._lastCombo) {
       this._lastCombo = state.combo;
       this.hudCombo.textContent = `x${state.combo}`;
     }
     if (showCombo) {
-      const pct = Math.max(0, Math.min(1, state.comboTimer / 4.6));
-      this.hudComboFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+      const pctStr = Math.max(0, Math.min(1, state.comboTimer / 4.6)).toFixed(3);
+      if (pctStr !== this._lastComboPct) {
+        this._lastComboPct = pctStr;
+        this.hudComboFill.style.transform = `scaleX(${pctStr})`;
+      }
     }
 
     // Boost gauge bar
-    const boostGauge = Math.max(0, Math.min(1, state.boostGauge || 0));
+    const boostGaugeStr = Math.max(0, Math.min(1, state.boostGauge || 0)).toFixed(3);
     const boostInt = Math.max(0, Math.min(1, state.boostIntensity || 0));
-    if (this.hudBoostFill) {
-      this.hudBoostFill.style.transform = `scaleX(${boostGauge.toFixed(3)})`;
+    const boostActive = boostInt > 0.05;
+    if (this.hudBoostFill && boostGaugeStr !== this._lastBoostGauge) {
+      this._lastBoostGauge = boostGaugeStr;
+      this.hudBoostFill.style.transform = `scaleX(${boostGaugeStr})`;
     }
-    if (this.hudBoostWrap) {
-      this.hudBoostWrap.classList.toggle('active', boostInt > 0.05);
+    if (this.hudBoostWrap && boostActive !== this._lastBoostActive) {
+      this._lastBoostActive = boostActive;
+      this.hudBoostWrap.classList.toggle('active', boostActive);
     }
 
     // Radial edge speed lines during boost or ultra-high speed (> 122 km/h)
@@ -1316,7 +1394,10 @@ export class UIController {
     // Bear distance capsule & pulsing crimson danger vignette (< 15m)
     if (this.hudBearWrap && bearState) {
       const showBear = isPlaying && bearState.enabled;
-      this.hudBearWrap.classList.toggle('enabled', showBear);
+      if (showBear !== this._lastBearShown) {
+        this._lastBearShown = showBear;
+        this.hudBearWrap.classList.toggle('enabled', showBear);
+      }
       const dangerOn = showBear && bearState.gap <= 15.0;
       if (showBear) {
         const bDist = Math.max(0, Math.round(bearState.gap));
@@ -1324,17 +1405,32 @@ export class UIController {
           this._lastBearDist = bDist;
           this.hudBear.textContent = bDist;
         }
-        this.hudBearWrap.classList.toggle('danger', dangerOn);
-        if (this.bearDangerOverlay) {
-          const dVal = Math.max(0, Math.min(1, bearState.danger));
-          this.bearDangerOverlay.style.setProperty('--bear-danger', dVal.toFixed(2));
-          this.bearDangerOverlay.style.opacity = dVal.toFixed(2);
-          this.bearDangerOverlay.classList.toggle('active', dangerOn);
+        if (dangerOn !== this._lastBearDanger) {
+          this._lastBearDanger = dangerOn;
+          this.hudBearWrap.classList.toggle('danger', dangerOn);
+          if (this.bearDangerOverlay) {
+            this.bearDangerOverlay.classList.toggle('active', dangerOn);
+          }
         }
-      } else if (this.bearDangerOverlay) {
-        this.bearDangerOverlay.style.setProperty('--bear-danger', '0');
-        this.bearDangerOverlay.style.opacity = '0';
-        this.bearDangerOverlay.classList.remove('active');
+        if (this.bearDangerOverlay) {
+          const dStr = Math.max(0, Math.min(1, bearState.danger)).toFixed(2);
+          if (dStr !== this._lastDangerStr) {
+            this._lastDangerStr = dStr;
+            this.bearDangerOverlay.style.setProperty('--bear-danger', dStr);
+            this.bearDangerOverlay.style.opacity = dStr;
+          }
+        }
+      } else {
+        if (this._lastBearDanger) {
+          this._lastBearDanger = false;
+          this.hudBearWrap.classList.remove('danger');
+          if (this.bearDangerOverlay) this.bearDangerOverlay.classList.remove('active');
+        }
+        if (this.bearDangerOverlay && this._lastDangerStr !== '0') {
+          this._lastDangerStr = '0';
+          this.bearDangerOverlay.style.setProperty('--bear-danger', '0');
+          this.bearDangerOverlay.style.opacity = '0';
+        }
       }
     }
   }
