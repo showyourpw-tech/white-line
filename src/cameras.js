@@ -95,7 +95,7 @@ export class CameraController {
   }
 
   triggerLandingShake(intensity) {
-    this._landShake = Math.max(this._landShake, Math.min(0.32, intensity * 0.16));
+    this._landShake = Math.max(this._landShake, Math.min(0.20, intensity * 0.11));
   }
 
   snapToSkier(state) {
@@ -172,17 +172,17 @@ export class CameraController {
       this.camera.position.y += Math.cos(this._shakePhase * 54.0) * this._landShake;
     }
 
-    // Subtle exhilarating boost micro-shake
+    // Subtle boost micro-shake
     const boostAmt = !state.crashed ? (state.boostIntensity || 0) : 0;
     if (boostAmt > 0.01) {
-      const bShake = boostAmt * 0.042;
-      this.camera.position.x += Math.sin(this._shakePhase * 46.0) * bShake;
-      this.camera.position.y += Math.cos(this._shakePhase * 39.0) * bShake * 0.9;
+      const bShake = boostAmt * 0.024;
+      this.camera.position.x += Math.sin(this._shakePhase * 42.0) * bShake;
+      this.camera.position.y += Math.cos(this._shakePhase * 35.0) * bShake * 0.9;
     }
 
     // Subtle heavy bear-footstep tremor when bear closes within 15m
     if (!state.crashed && bearDanger > 0.01) {
-      const tremor = bearDanger * 0.055;
+      const tremor = bearDanger * 0.038;
       this.camera.position.x += Math.sin(this._shakePhase * 27.0) * tremor;
       this.camera.position.y += Math.cos(this._shakePhase * 22.5) * tremor * 1.15;
     }
@@ -222,8 +222,8 @@ export class CameraController {
 
   /**
    * 1st-Person Goggle Cam:
-   * - FOV 72° -> 102° linked to speed (+ near-miss punch)
-   * - Carving roll tilt, landing impact bounce, high-speed handheld micro-shake
+   * - FOV 70° -> 88° (+ restrained boost/punch) linked to calmer speed
+   * - Carving roll tilt, landing impact bounce, gentle handheld micro-shake
    */
   _updateFPV(state, dt) {
     this.skier.setViewMode('FPV');
@@ -234,8 +234,8 @@ export class CameraController {
 
     const eyeHeight = (state.isTucking && state.grounded ? 1.12 : 1.58) + this._bounceY * 0.45;
     const shakeAmt = state.grounded
-      ? Math.pow(Math.min(state.speedKmh / 135, 1.15), 2.0) * 0.045
-      : 0.008;
+      ? Math.pow(Math.min(state.speedKmh / 120, 1.1), 2.0) * 0.024
+      : 0.006;
     const sx = (Math.sin(this._shakePhase * 34.0) + Math.sin(this._shakePhase * 57.3) * 0.5) * shakeAmt;
     const sy = (Math.cos(this._shakePhase * 41.7) + Math.sin(this._shakePhase * 28.9) * 0.5) * shakeAmt;
 
@@ -255,9 +255,9 @@ export class CameraController {
 
     this._enforceGroundClearance(0.95);
 
-    const speedT = Math.max(0, Math.min(1, (state.speedKmh - 18) / 122));
-    const boostFov = (state.boostIntensity || 0) * 11.0;
-    const targetFov = Math.min(112, 72 + speedT * 30 + this._fovPunch + boostFov);
+    const speedT = Math.max(0, Math.min(1, (state.speedKmh - 16) / 115));
+    const boostFov = (state.boostIntensity || 0) * 6.5;
+    const targetFov = Math.min(98, 70 + speedT * 18 + this._fovPunch * 0.75 + boostFov);
     this._fov = damp(this._fov, targetFov, 7.5, dt);
 
     const targetRoll = state.crashed
@@ -297,10 +297,10 @@ export class CameraController {
       this._blindCrestLag = damp(this._blindCrestLag, 0, 2.2, dt);
     }
 
-    const speedRatio = Math.min(state.speedKmh / 145, 1.0);
+    const speedRatio = Math.min(state.speedKmh / 135, 1.0);
     const targetBack = state.crashed
       ? 4.4
-      : 3.9 + speedRatio * 0.65 + (state.isTucking ? -0.25 : 0) + this._blindCrestLag * 0.55;
+      : 3.9 + speedRatio * 0.55 + (state.isTucking ? -0.22 : 0) + this._blindCrestLag * 0.55;
     const targetSide = state.crashed ? 0.55 : -state.edgeAngle * 0.85;
     const targetUp = state.crashed ? 2.1 : 2.35 + this._blindCrestLag * 0.95;
 
@@ -325,9 +325,9 @@ export class CameraController {
       this._pos.set(camX, camY, camZ);
     }
 
-    // Multi-frequency high-speed ground rumble when grounded above 45 km/h
-    if (!state.crashed && state.grounded && state.speedKmh > 45) {
-      const vib = Math.pow((state.speedKmh - 45) / 95, 1.7) * 0.055;
+    // Gentle ground rumble when grounded above 55 km/h
+    if (!state.crashed && state.grounded && state.speedKmh > 55) {
+      const vib = Math.pow((state.speedKmh - 55) / 85, 1.7) * 0.028;
       this._pos.x += (Math.sin(this._shakePhase * 31.3) + Math.sin(this._shakePhase * 52.7) * 0.45) * vib * 0.65;
       this._pos.y += (Math.cos(this._shakePhase * 39.1) + Math.sin(this._shakePhase * 61.9) * 0.45) * vib;
     }
@@ -348,10 +348,10 @@ export class CameraController {
     }
     this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-18 * dt));
 
-    const boostFov = (state.boostIntensity || 0) * 11.0;
+    const boostFov = (state.boostIntensity || 0) * 6.5;
     const targetFov = state.crashed
       ? 58
-      : 60 + Math.pow(speedRatio, 1.15) * 20 + (state.isTucking ? 3.5 : 0) + this._fovPunch + this._blindCrestLag * 3 + boostFov;
+      : 60 + Math.pow(speedRatio, 1.15) * 12 + (state.isTucking ? 2.2 : 0) + this._fovPunch * 0.75 + this._blindCrestLag * 2.2 + boostFov;
     this._fov = damp(this._fov, targetFov, 6.5, dt);
 
     const targetRoll = state.crashed ? 0 : -state.edgeAngle * 0.14;
@@ -430,10 +430,10 @@ export class CameraController {
     this._desiredLook.set(lookX, lookY, lookZ);
     this._lookAt.lerp(this._desiredLook, 1 - Math.exp(-10 * dt));
 
-    const speedRatio = Math.min(state.speedKmh / 145, 1.0);
-    const boostFov = (state.boostIntensity || 0) * 10.0;
+    const speedRatio = Math.min(state.speedKmh / 135, 1.0);
+    const boostFov = (state.boostIntensity || 0) * 6.0;
     const gapFov = hasBear ? Math.min(6, Math.max(0, (gap - 16) * 0.25)) : 0;
-    const targetFov = Math.min(78, 62 + speedRatio * 8 + gapFov + this._fovPunch + boostFov);
+    const targetFov = Math.min(74, 62 + speedRatio * 5.5 + gapFov + this._fovPunch * 0.7 + boostFov);
     this._fov = damp(this._fov, targetFov, 5.5, dt);
 
     const targetRoll = state.crashed ? 0 : -state.edgeAngle * 0.08;

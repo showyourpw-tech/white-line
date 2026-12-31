@@ -432,9 +432,9 @@ export class EffectsSystem {
         const slideBoost = state.isSliding ? 2.6 : 0.0;
         const boost = state.boostIntensity || 0;
         const spawnRate =
-          (edgeMag * 215 + slideBoost * 110 + (isIce ? 62 : 52)) *
-          Math.min(state.speedKmh / 48, 1.85) *
-          (1 + boost * 1.25) *
+          (edgeMag * 150 + slideBoost * 78 + (isIce ? 42 : 34)) *
+          Math.min(state.speedKmh / 55, 1.45) *
+          (1 + boost * 0.85) *
           this._sprayScale;
         const count = Math.floor(spawnRate * dt) + (Math.random() < (spawnRate * dt) % 1 ? 1 : 0);
 

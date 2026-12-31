@@ -1026,7 +1026,7 @@ function init() {
       audio.update(physics, false, 0);
     } else if (appMode === 'TUTORIAL') {
       const frameInput = ui.consumeFrameInput();
-      accumulator += rawDt;
+      accumulator = Math.min(accumulator + rawDt, FIXED_DT * 3);
       while (accumulator >= FIXED_DT) {
         physics.step(frameInput, FIXED_DT);
         frameInput.jumpPressed = false;
@@ -1044,7 +1044,7 @@ function init() {
     } else {
       physics.tickRealTime(rawDt);
       const scaledDt = rawDt * physics.timeScale;
-      accumulator += scaledDt;
+      accumulator = Math.min(accumulator + scaledDt, FIXED_DT * 3);
 
       const frameInput = ui.consumeFrameInput();
       while (accumulator >= FIXED_DT) {

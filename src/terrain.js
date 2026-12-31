@@ -11,7 +11,6 @@ import {
   createPineMaterial,
   createMistMaterial,
   createDistantMountainMaterial,
-  createWaterfallMaterial,
   createRockTextures
 } from './shader.js';
 
@@ -431,7 +430,6 @@ export class TerrainSystem {
     this.terrainMat = createTerrainMaterial(this.lowSpec);
     this.mistMat = createMistMaterial();
     this.distantMat = createDistantMountainMaterial();
-    this.waterfallMat = createWaterfallMaterial();
 
     this.chunks = [];
     this.activeChunkMap = new Map();
@@ -469,9 +467,12 @@ export class TerrainSystem {
     if (this.glacierGroup) {
       this.glacierGroup.visible = !this.tutorialMode && nextMap === 'GLACIER_RIVER';
     }
+    const isVolc = !this.tutorialMode && nextMap === 'GLACIER_RIVER' ? 1.0 : 0.0;
     if (this.terrainMat?.userData?.uniforms?.uWlVolcanic) {
-      this.terrainMat.userData.uniforms.uWlVolcanic.value =
-        !this.tutorialMode && nextMap === 'GLACIER_RIVER' ? 1.0 : 0.0;
+      this.terrainMat.userData.uniforms.uWlVolcanic.value = isVolc;
+    }
+    if (this.distantMat?.uniforms?.uVolcanic) {
+      this.distantMat.uniforms.uVolcanic.value = isVolc;
     }
     if (!skipReset) {
       this.reset();
@@ -494,9 +495,12 @@ export class TerrainSystem {
     if (this.glacierGroup) {
       this.glacierGroup.visible = !this.tutorialMode && this.mapId === 'GLACIER_RIVER';
     }
+    const isVolc = !this.tutorialMode && this.mapId === 'GLACIER_RIVER' ? 1.0 : 0.0;
     if (this.terrainMat?.userData?.uniforms?.uWlVolcanic) {
-      this.terrainMat.userData.uniforms.uWlVolcanic.value =
-        !this.tutorialMode && this.mapId === 'GLACIER_RIVER' ? 1.0 : 0.0;
+      this.terrainMat.userData.uniforms.uWlVolcanic.value = isVolc;
+    }
+    if (this.distantMat?.uniforms?.uVolcanic) {
+      this.distantMat.uniforms.uVolcanic.value = isVolc;
     }
     if (!skipReset) {
       this.reset();
@@ -547,6 +551,7 @@ export class TerrainSystem {
     if (!preset) return;
     const sd = preset.sunDir;
     const sunDir = this._sunDirTmp.set(sd[0], sd[1], sd[2]).normalize();
+    const isVolc = !this.tutorialMode && this.mapId === 'GLACIER_RIVER' ? 1.0 : 0.0;
 
     const tu = this.terrainMat.userData.uniforms;
     tu.uWlSunDir.value.copy(sunDir);
@@ -555,7 +560,7 @@ export class TerrainSystem {
     tu.uWlSnowLit.value.set(preset.snowLit);
     tu.uWlSnowCool.value.set(preset.snowCool);
     if (tu.uWlVolcanic) {
-      tu.uWlVolcanic.value = !this.tutorialMode && this.mapId === 'GLACIER_RIVER' ? 1.0 : 0.0;
+      tu.uWlVolcanic.value = isVolc;
     }
 
     if (this.pineMat?.userData?.uniforms) {
@@ -573,9 +578,8 @@ export class TerrainSystem {
     du.uFogColor.value.set(preset.fogColor);
     du.uShadowColor.value.set(preset.shadowBlue);
     du.uSnowColor.value.set(preset.snowLit);
-
-    if (this.waterfallMat?.uniforms?.uFogColor) {
-      this.waterfallMat.uniforms.uFogColor.value.set(preset.fogColor);
+    if (du.uVolcanic) {
+      du.uVolcanic.value = isVolc;
     }
   }
 
@@ -618,29 +622,33 @@ export class TerrainSystem {
     if (this.tutorialMode) return 0;
     const d = Math.max(0, -z);
     if (this.mapId === 'GLACIER_RIVER') {
-      // Pure snow ski corridor in the center; negative mask = flowing lava along both outer volcanic flanks
+      // Pure snow ski corridor in center; sinuous organic lava channels along both dark volcanic flanks
       const finishFade = 1.0 - smoothstep(1945, 1978, d) * (1.0 - smoothstep(2028, 2060, d));
       if (finishFade <= 0.01) return 0;
       const c = this.getCourseCenter(z);
-      const snowHW = this.getRiverHalfWidth(z) + 3.2; // ~11.4 - 15.0m half-width (23 - 30m snow piste)
+      const snowHW = this.getRiverHalfWidth(z) + 3.6;
       const dist = Math.abs(x - c);
-      if (dist <= snowHW + 0.8) return 0;
-      const organic = (fbm2D(x * 0.075 + 2.1, z * 0.075 - 1.4, 2) - 0.5) * 2.8;
-      const fd = dist + organic;
+      if (dist <= snowHW + 1.0) return 0;
 
-      // Primary continuous molten lava rivers hugging both outer snowbanks
+      const sidePhase = x > c ? 0.0 : 2.5;
+      const meander =
+        Math.sin(d * 0.018 + sidePhase) * 6.5 +
+        (fbm2D(x * 0.017 + 3.1, z * 0.015 - 2.2, 2) - 0.5) * 13.0;
+      const fd = dist + meander;
+
+      // Primary meandering molten basalt depression outside the snow slope
       const flankChannel =
-        smoothstep(snowHW + 1.0, snowHW + 3.6, fd) *
-        (1.0 - smoothstep(snowHW + 12.0, snowHW + 17.5, fd));
+        smoothstep(snowHW + 3.0, snowHW + 10.5, fd) *
+        (1.0 - smoothstep(snowHW + 21.0, snowHW + 29.5, fd));
 
-      // Secondary branching lava veins cascading down higher dark volcanic walls
-      const streamNoise = fbm2D(x * 0.032 + 5.7, z * 0.024 - 3.1, 2);
+      // Subtle discontinuous volcanic fissure veins higher on the dark ridges
+      const streamNoise = fbm2D(x * 0.026 + 5.7, z * 0.020 - 3.1, 2);
       const wallZone =
-        smoothstep(snowHW + 9.5, snowHW + 14.5, fd) *
-        (1.0 - smoothstep(snowHW + 29.0, snowHW + 38.0, fd));
-      const branchStreams = smoothstep(0.46, 0.72, streamNoise) * wallZone;
+        smoothstep(snowHW + 13.0, snowHW + 21.0, fd) *
+        (1.0 - smoothstep(snowHW + 32.0, snowHW + 42.0, fd));
+      const branchStreams = smoothstep(0.50, 0.76, streamNoise) * wallZone * 0.85;
 
-      const lavaMask = Math.max(flankChannel, branchStreams * 0.92) * finishFade;
+      const lavaMask = Math.max(flankChannel, branchStreams) * finishFade;
       return lavaMask > 0.01 ? -lavaMask : 0;
     }
     if (this.mapId === 'TWILIGHT_SUMMIT') {
@@ -808,42 +816,31 @@ export class TerrainSystem {
     const finishFlat = smoothstep(1950, 1974, d) * (1.0 - smoothstep(2030, 2056, d));
 
     if (this.mapId === 'GLACIER_RIVER') {
-      // Stage 2 (VOLCANO RIDGE): crisp Stage 1-consistent ski pitch with flanking lava channels & volcanic cliffs
+      // Stage 2 (VOLCANO RIDGE): gentler pitch integrated smoothly into broad volcanic basalt ridges
       const pitchY =
-        -d * 0.375 +
-        (Math.sin(d * 0.016) * 4.8 + Math.sin(d * 0.030 + 0.9) * 2.0) * startGentle * (1.0 - finishFlat * 0.72);
+        -d * 0.315 +
+        (Math.sin(d * 0.015) * 4.2 + Math.sin(d * 0.028 + 0.9) * 1.8) * startGentle * (1.0 - finishFlat * 0.72);
 
-      const snowHW = this.getRiverHalfWidth(z) + 3.2;
-      const lavaEnd = snowHW + 15.0;
-      const organicWallWarp =
-        (fbm2D(x * 0.022 + 5.1, z * 0.022 - 3.3, 3) - 0.5) * 5.2;
-      const effDist = Math.max(0, rawDist + organicWallWarp * smoothstep(snowHW - 1.0, snowHW + 6.0, rawDist));
+      const snowHW = this.getRiverHalfWidth(z) + 3.6;
+      const ridgeWarp =
+        (fbm2D(x * 0.014 + 5.1, z * 0.014 - 3.3, 3) - 0.5) * 18.0 +
+        (fbm2D(x * 0.032 - 2.4, z * 0.032 + 1.7, 2) - 0.5) * 7.5;
+      const flankBlend = smoothstep(snowHW * 0.72, snowHW + 14.0, rawDist);
+      const effDist = Math.max(0, rawDist + ridgeWarp * flankBlend);
 
-      let crossY = 0;
-      if (effDist <= snowHW) {
-        // Clean carvable alpine snow piste with gentle natural undulation
-        const snowWave = (fbm2D(x * 0.055, z * 0.055, 2) - 0.5) * 0.42;
-        crossY = snowWave * (1.0 - finishFlat * 0.7);
-      } else if (effDist <= lavaEnd) {
-        // Low snowy lip opening into gently banked glowing volcanic lava channels
-        const bt = (effDist - snowHW) / (lavaEnd - snowHW);
-        const lip = smoothstep(0.0, 0.22, bt) * (1.0 - smoothstep(0.22, 0.65, bt)) * 1.45;
-        const slopeOut = smoothstep(0.32, 1.0, bt) * 5.5;
-        const bankNoise = (fbm2D(x * 0.06 + 7.2, z * 0.06 + 1.1, 2) - 0.5) * 0.7;
-        crossY = (lip + slopeOut + bankNoise * bt) * (1.0 - finishFlat * 0.5);
-      } else {
-        // Towering dark volcanic basalt ridges rising 26 - 58m with glowing side magma veins
-        const ct = effDist - lavaEnd;
-        const strata = fbm2D(x * 0.018 + 2.3, z * 0.018 + 6.7, 3);
-        const crag = 1.0 - Math.abs(fbm2D(x * 0.032 - 4.1, z * 0.032 + 2.9, 3) * 2.0 - 1.0);
-        const cliffRamp = smoothstep(0, 15.0, ct) * 27.0 + smoothstep(12, 48, ct) * 25.0;
-        const shelf = Math.sin(ct * 0.11 + strata * 2.0) * 1.5 * smoothstep(8, 22, ct);
-        crossY = (5.5 + cliffRamp + crag * 12.0 * smoothstep(4, 24, ct) + shelf) * (1.0 - finishFlat * 0.25);
-        // Keep basecamp lodge shoulder leveled nicely on the right edge at z = -2000
-        if (finishFlat > 0.01 && x > center + 8 && x < center + 30) {
-          const lodgeFlat = smoothstep(20, 8, Math.abs(x - (center + 18))) * finishFlat;
-          crossY = crossY * (1.0 - lodgeFlat * 0.88) + 2.6 * (lodgeFlat * 0.88);
-        }
+      // Gentle continuous snow-to-basalt valley profile (no abrupt lip or vertical box wall)
+      const snowWave = (fbm2D(x * 0.052, z * 0.052, 2) - 0.5) * 0.45 * (1.0 - finishFlat * 0.7);
+      const slopeRise = Math.pow(Math.max(0, effDist - snowHW * 0.65) / 26.0, 1.48) * 11.5;
+      const ct = Math.max(0, effDist - (snowHW + 14.0));
+      const strata = fbm2D(x * 0.016 + 2.3, z * 0.016 + 6.7, 3);
+      const broadRidge = smoothstep(0, 34.0, ct) * (16.0 + strata * 22.0);
+      const gentleGully = (fbm2D(x * 0.028 - 4.1, z * 0.028 + 2.9, 2) - 0.5) * 5.2 * smoothstep(snowHW, snowHW + 18.0, effDist);
+      let crossY = snowWave + (slopeRise + broadRidge + gentleGully) * (1.0 - finishFlat * 0.35);
+
+      // Keep basecamp lodge shoulder leveled nicely on the right edge at z = -2000
+      if (finishFlat > 0.01 && x > center + 8 && x < center + 30) {
+        const lodgeFlat = smoothstep(20, 8, Math.abs(x - (center + 18))) * finishFlat;
+        crossY = crossY * (1.0 - lodgeFlat * 0.88) + 2.6 * (lodgeFlat * 0.88);
       }
 
       const kicker = this.getKickerBoost(x, z);
@@ -1149,13 +1146,6 @@ export class TerrainSystem {
     this.glacierGroup.visible = this.mapId === 'GLACIER_RIVER';
     this.scene.add(this.glacierGroup);
 
-    const basaltMat = new THREE.MeshStandardMaterial({
-      color: '#221E22',
-      emissive: '#3D1408',
-      emissiveIntensity: 0.22,
-      roughness: 0.88,
-      metalness: 0.08
-    });
     const timberMat = new THREE.MeshStandardMaterial({
       color: '#463228',
       roughness: 0.9,
@@ -1187,55 +1177,7 @@ export class TerrainSystem {
 
     const dummy = this._dummy;
 
-    // 1. 4 Scrolling Emissive Lavafalls on flanking volcanic cliffs (zero PointLights, zero shadows)
-    this.waterfalls = [];
-    const fallGeo = new THREE.PlaneGeometry(11.5, 42, 4, 8);
-    const spireGeo = new THREE.ConeGeometry(0.95, 5.0, 6);
-    const moundGeo = new THREE.SphereGeometry(5.5, 9, 6);
-    moundGeo.scale(1.3, 0.34, 1.15);
-    const mistGeo = new THREE.PlaneGeometry(24, 16);
-
-    for (let i = 0; i < 4; i++) {
-      const grp = new THREE.Group();
-      const curtain = new THREE.Mesh(fallGeo, this.waterfallMat);
-      curtain.position.set(0, 20, 0);
-      curtain.renderOrder = 3;
-      curtain.castShadow = false;
-      curtain.receiveShadow = false;
-      grp.add(curtain);
-
-      const basaltParts = [];
-      for (let k = -2; k <= 2; k++) {
-        const s = 0.65 + hash1(i * 19 + k + 10) * 0.85;
-        const r = 0.7 + hash1(k * 7 + i) * 0.55;
-        dummy.position.set(k * 2.2, s * 1.4, 1.3 + hash1(i + k * 3) * 0.6);
-        dummy.rotation.set(0, hash1(k * 13) * 2.0, (hash1(i * 5 + k) - 0.5) * 0.18);
-        dummy.scale.set(r, s, r);
-        dummy.updateMatrix();
-        basaltParts.push({ geo: spireGeo, matrix: dummy.matrix.clone() });
-      }
-      dummy.position.set(0, 0.35, 1.2);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      basaltParts.push({ geo: moundGeo, matrix: dummy.matrix.clone() });
-
-      const mergedBasalt = new THREE.Mesh(mergeStaticGeometries(basaltParts), basaltMat);
-      mergedBasalt.castShadow = false;
-      mergedBasalt.receiveShadow = false;
-      grp.add(mergedBasalt);
-
-      const mist = new THREE.Mesh(mistGeo, this.mistMat);
-      mist.position.set(0, 4.8, 2.2);
-      mist.renderOrder = 4;
-      grp.add(mist);
-
-      grp.frustumCulled = false;
-      this.glacierGroup.add(grp);
-      this.waterfalls.push({ group: grp, mist, slotIdx: -1 });
-    }
-
-    // 2. 2 Wooden Suspension Bridges (merged per material -> 3 meshes per bridge)
+    // 1. 2 Wooden Suspension Bridges (merged per material -> 3 meshes per bridge)
     this.bridges = [];
     const spanW = 48;
     const deckSegs = 24;
@@ -1606,38 +1548,13 @@ export class TerrainSystem {
     this.finishGroup.position.set(this.finishCenterX, gY, this.finishZ);
   }
 
-  _updateGlacierLandmarks(skierZ, elapsedTime) {
+  _updateGlacierLandmarks(skierZ) {
     if (!this.glacierGroup) return;
     const active = this.mapId === 'GLACIER_RIVER';
     this.glacierGroup.visible = active;
     if (!active) return;
 
     const dNow = Math.max(0, -skierZ);
-
-    // 4 pooling emissive lavafalls alternating left & right volcanic canyon walls
-    const wfSpacing = 185;
-    const firstWf = Math.max(0, Math.floor((dNow - 90) / wfSpacing));
-    for (let i = 0; i < this.waterfalls.length; i++) {
-      const wf = this.waterfalls[i];
-      const slot = firstWf + i;
-      if (wf.slotIdx !== slot) {
-        wf.slotIdx = slot;
-        const wz = -(105 + slot * wfSpacing);
-        const side = slot % 2 === 0 ? -1 : 1;
-        const cX = this.getCourseCenter(wz);
-        const snowHW = this.getRiverHalfWidth(wz) + 3.2;
-        const bankX = cX + side * (snowHW + 15.8);
-        const baseY = this.getHeight(cX + side * (snowHW + 6.0), wz) - 0.5;
-        wf.group.position.set(bankX, baseY, wz);
-        wf.group.rotation.y = side < 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
-      }
-      const inRange = Math.abs(wf.group.position.z - skierZ) <= 420;
-      wf.group.visible = inRange;
-      if (inRange) {
-        const pulse = 1.0 + Math.sin(elapsedTime * 1.9 + i * 1.7) * 0.14;
-        wf.mist.scale.set(pulse, pulse, 1);
-      }
-    }
 
     // 2 pooling wooden suspension bridges high across the gorge
     const brSpacing = 460;
@@ -1656,7 +1573,7 @@ export class TerrainSystem {
       br.group.visible = Math.abs(br.group.position.z - skierZ) <= 420;
     }
 
-    // 2 pooling natural rock arches spanning over the river (more frequent in Stage 2)
+    // 2 pooling natural basalt rock arches firmly embedded into surrounding slopes
     const arSpacing = 480;
     const firstAr = Math.max(0, Math.floor((dNow - 110) / arSpacing));
     for (let i = 0; i < this.rockArches.length; i++) {
@@ -1667,14 +1584,10 @@ export class TerrainSystem {
         const az = -(290 + slot * arSpacing);
         const cX = this.getCourseCenter(az);
         const riverY = this.getHeight(cX, az);
-        ar.group.position.set(cX, riverY - 0.8, az);
+        ar.group.position.set(cX, riverY - 2.4, az);
         ar.group.rotation.y = (hash1(slot * 23 + 11) - 0.5) * 0.22;
       }
       ar.group.visible = Math.abs(ar.group.position.z - skierZ) <= 420;
-    }
-
-    if (this.waterfallMat?.uniforms?.uTime) {
-      this.waterfallMat.uniforms.uTime.value = elapsedTime;
     }
   }
 
@@ -2211,7 +2124,6 @@ export class TerrainSystem {
       chunk.chunkIdx = null;
     }
     for (const g of this.gatePool) g.gateIndex = -1;
-    if (this.waterfalls) this.waterfalls.forEach((w) => { w.slotIdx = -1; });
     if (this.bridges) this.bridges.forEach((b) => { b.slotIdx = -1; });
     if (this.rockArches) this.rockArches.forEach((a) => { a.slotIdx = -1; });
     this._positionFinishBasecamp();

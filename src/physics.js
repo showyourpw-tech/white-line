@@ -76,7 +76,7 @@ export class SkiPhysics {
     this.y = this.terrain.getHeight(0, 0);
     this.terrain.getNormal(0, 0, this.normal);
 
-    const startSpd = this.preset?.startSpeed ?? 11.0;
+    const startSpd = (this.preset?.startSpeed ?? 11.0) * 0.78;
     this.vx = 0;
     this.vy = 0;
     this.vz = -startSpd; // Crisp initial drop push-off
@@ -264,7 +264,7 @@ export class SkiPhysics {
     const gScale = this.preset?.gravityScale ?? 1.0;
     const dScale = this.preset?.dragScale ?? 1.0;
     const sScale = this.preset?.maxSpeedScale ?? 1.0;
-    const g = 26.5 * gScale;
+    const g = 20.5 * gScale;
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
     const rightX = Math.cos(this.heading);
@@ -288,16 +288,16 @@ export class SkiPhysics {
 
       // Extra subtle alpine tuck propulsion & slight natural minimum glide
       if (this.isTucking) {
-        this.vx += fwdX * (7.2 * gScale * iceAccelMult) * dt;
-        this.vz += fwdZ * (7.2 * gScale * iceAccelMult) * dt;
-      } else if (!this.isSliding && this.speed < 18.0 * sScale * surfSpeedMult) {
-        this.vx += fwdX * (4.6 * gScale * iceAccelMult) * dt;
-        this.vz += fwdZ * (4.6 * gScale * iceAccelMult) * dt;
+        this.vx += fwdX * (5.4 * gScale * iceAccelMult) * dt;
+        this.vz += fwdZ * (5.4 * gScale * iceAccelMult) * dt;
+      } else if (!this.isSliding && this.speed < 14.0 * sScale * surfSpeedMult) {
+        this.vx += fwdX * (3.6 * gScale * iceAccelMult) * dt;
+        this.vz += fwdZ * (3.6 * gScale * iceAccelMult) * dt;
       }
 
-      // Boost forward thrust (clamped smoothly to absolute map top speed)
+      // Boost forward thrust (clamped smoothly to calmer map top speed)
       if (this.boostTimer > 0) {
-        const boostAccel = 11.5 * gScale * this.boostIntensity;
+        const boostAccel = 8.2 * gScale * this.boostIntensity;
         this.vx += fwdX * boostAccel * dt;
         this.vz += fwdZ * boostAccel * dt;
       }
@@ -311,9 +311,9 @@ export class SkiPhysics {
       const newVLat = vLat * Math.exp(-latGrip * dt);
 
       // Drag scaled by preset, surface & boost (+ progressive high-speed aero drag)
-      let aeroDrag = (this.isTucking ? 0.0038 : 0.0062) * dScale * surfDragMult;
-      if (vFwd > 42) aeroDrag += (vFwd - 42) * 0.00045;
-      if (this.boostTimer > 0) aeroDrag *= 0.72;
+      let aeroDrag = (this.isTucking ? 0.0044 : 0.0068) * dScale * surfDragMult;
+      if (vFwd > 30) aeroDrag += (vFwd - 30) * 0.00055;
+      if (this.boostTimer > 0) aeroDrag *= 0.78;
       if (this.isSliding) aeroDrag += 0.045;
       const edgeDrag = Math.abs(this.edgeAngle) * (isIce ? 0.09 : 0.14) + (this.isSliding ? 1.55 : 0);
       const speedLoss = (aeroDrag * vFwd * Math.abs(vFwd) + edgeDrag * vFwd) * dt;
@@ -321,15 +321,15 @@ export class SkiPhysics {
       if (this.tutorialMode) {
         if (this.isSliding) {
           newVFwd = Math.max(5.5, newVFwd);
-        } else if (!this.isTucking && newVFwd < 10.0) {
-          newVFwd = 10.0;
+        } else if (!this.isTucking && newVFwd < 9.0) {
+          newVFwd = 9.0;
         }
       }
 
       this.vx = fwdX * newVFwd + rightX * newVLat;
       this.vz = fwdZ * newVFwd + rightZ * newVLat;
 
-      // Enforce top speed cap (~200 km/h snow, ~208 km/h Stage 3 ice patches)
+      // Enforce calmer top speed cap (~146 km/h snow, ~153 km/h Stage 3 ice patches)
       const horizSpeed = Math.hypot(this.vx, this.vz);
       const maxSpeed = this._getMaxSpeed(isIce, sScale, surfSpeedMult);
       if (horizSpeed > maxSpeed) {
@@ -347,7 +347,7 @@ export class SkiPhysics {
       const airDrag = Math.exp(-0.08 * dt);
       this.vx *= airDrag;
       this.vz *= airDrag;
-      const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
+      const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 42.5 : 40.5;
       const airHoriz = Math.hypot(this.vx, this.vz);
       if (airHoriz > absCap) {
         const s = absCap / airHoriz;
@@ -702,11 +702,11 @@ export class SkiPhysics {
 
   _getMaxSpeed(isIce, sScale, surfSpeedMult) {
     if (this.tutorialMode) {
-      return this.isTucking ? 42.0 : 32.0;
+      return this.isTucking ? 31.0 : 24.0;
     }
-    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
-    const baseCap = (this.isTucking ? 45.0 : 37.0) * sScale * surfSpeedMult;
-    const boostMult = 1 + 0.16 * this.boostIntensity;
+    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 42.5 : 40.5;
+    const baseCap = (this.isTucking ? 33.5 : 27.5) * sScale * surfSpeedMult;
+    const boostMult = 1 + 0.14 * this.boostIntensity;
     return Math.min(absCap, baseCap * boostMult);
   }
 
@@ -716,13 +716,13 @@ export class SkiPhysics {
     this.boostTimer = Math.min(3.6, this.boostTimer + duration);
     this.boostGauge = Math.max(0, Math.min(1, this.boostTimer / 3.6));
 
-    // Punchy forward surge along heading, clamped safely to map top speed cap
+    // Forward surge along heading, clamped safely to calmer map top speed cap
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
     const isIce = this.surface === 'ice';
-    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 57.78 : 55.55;
-    this.vx += fwdX * 3.6;
-    this.vz += fwdZ * 3.6;
+    const absCap = this.mapId === 'TWILIGHT_SUMMIT' && isIce ? 42.5 : 40.5;
+    this.vx += fwdX * 2.4;
+    this.vz += fwdZ * 2.4;
     const hSpd = Math.hypot(this.vx, this.vz);
     if (hSpd > absCap) {
       const s = absCap / hSpd;
@@ -776,7 +776,7 @@ export class SkiPhysics {
       // Near-Miss: >= 80 km/h and within 2.0m clearance of tree or boulder
       const clearance = dist - obs.radius;
       if (
-        this.speedKmh >= 80 &&
+        this.speedKmh >= 65 &&
         clearance > 0 &&
         clearance <= 2.0 &&
         !this._nearMissIds.has(obs.id)

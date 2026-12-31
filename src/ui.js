@@ -1433,9 +1433,9 @@ export class UIController {
       this.hudBoostWrap.classList.toggle('active', boostActive);
     }
 
-    // Radial edge speed lines during boost or ultra-high speed (> 122 km/h)
+    // Radial edge speed lines during boost or high speed (> 108 km/h)
     const speedLineAmt = isPlaying && !state.crashed
-      ? Math.max(boostInt, Math.max(0, Math.min(0.65, (state.speedKmh - 122) / 55)))
+      ? Math.max(boostInt * 0.65, Math.max(0, Math.min(0.45, (state.speedKmh - 108) / 42)))
       : 0;
     this._renderSpeedLines(speedLineAmt);
 
